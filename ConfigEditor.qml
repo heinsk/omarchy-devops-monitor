@@ -1,21 +1,24 @@
 import QtQuick
-import Quickshell.Io
 import qs.Commons
 
-// Editor for the settings the panel is allowed to change (v0.3.8):
-// Azure DevOps targets, GitHub repositories, Kubernetes contexts and namespaces.
+// Settings editor (v0.3.8): Azure DevOps targets, GitHub repositories, Kubernetes
+// contexts and namespaces, and development.mockData.
 //
-// It works on a DRAFT (the lists below). Nothing is written while typing: the
-// person presses "Review & save", the backend (config_edit.py, through
-// Service.previewConfigEdit) checks every value again and returns the lines that
-// would change, and only "Save" writes -- once. The checks in this file are early
-// hints that mirror the backend rules; the backend is the authority.
-//
-// Pasting: the text boxes live inside the shell that draws the bar, and Qt's own
-// paste reads the WHOLE clipboard before a box can apply its length limit. So the
-// native paste (Ctrl+V, Shift+Insert, middle click) is switched off and replaced by
-// scripts/paste_text.py, which reads the clipboard with a byte cap and a time limit
-// (see that file) and refuses text that does not fit instead of cutting it.
+// Security rules this file keeps (each one has a test in the repository's checks):
+//   * It starts no process itself and never reads the clipboard itself. Saving goes
+//     through Service.qml (preview / apply), which runs the validated backend scripts;
+//     pasting goes through PasteReader.qml, the only place that starts a process.
+//   * Qt's own paste is switched off (Ctrl+V, Shift+Insert, middle click): it reads the
+//     whole clipboard before a box can apply its length limit. Those gestures paste
+//     through PasteReader instead: scripts/clipboard_read.py reads one plain line with a
+//     limit in bytes and in time, kills everything it started, and refuses what does not
+//     fit instead of cutting it.
+//   * Everything is bounded: every box has a maximum length, every list a maximum
+//     number of rows, and a saved config that does not fit is not loaded at all.
+//   * Every text drawn here is plain text (never rich text), whatever its origin.
+//   * Nothing is written while typing. "Review & save" sends the draft to the backend,
+//     which validates every value and returns the lines that would change; "Save"
+//     writes, once. The checks in this file are early hints; the backend decides.
 Column {
     id: root
     objectName: "configEditor"
@@ -28,236 +31,249 @@ Column {
 
     readonly property color accent: "#89b4fa"
     readonly property color bad: "#e05050"
+
     readonly property int maxTargets: 20
     readonly property int maxRepos: 20
     readonly property int maxContexts: 20
     readonly property int maxNamespaces: 50
+    readonly property int orgLimit: 200
+    readonly property int projectLimit: 64
+    readonly property int repoLimit: 140
+    readonly property int contextLimit: 253
+    readonly property int namespaceLimit: 63
 
     spacing: Style.space(12)
 
     // ── Draft ────────────────────────────────────────────────────────────────
-    ListModel { id: targetsModel }      // { organization, project }
-    ListModel { id: reposModel }        // { value }
-    ListModel { id: nsModel }           // { value }   included namespaces
-    ListModel { id: exModel }           // { value }   excluded namespaces
-    property var ctxSelected: []        // selected kubectl context names
+    ListModel { id: targets }       // { organization, project }
+    ListModel { id: repos }         // { value }
+    ListModel { id: included }      // { value }
+    ListModel { id: excluded }      // { value }
+    property var selectedContexts: []
     property bool allContexts: false
-    property bool mockData: false       // development.mockData
-    property string nsPending: ""       // text typed in the "add" boxes but not added yet
-    property string exPending: ""
-    property int rev: 0                 // bumped on every edit so the bindings below refresh
-    property string loadProblem: ""     // why the saved settings cannot be edited here ("" = fine)
-    property string original: ""        // collect() as JSON right after loading
+    property bool mockData: false
+    property string pendingInclude: ""      // typed in an "add" box but not added yet
+    property string pendingExclude: ""
+    property int rev: 0                     // bumped on every edit so the bindings refresh
+    property string original: ""            // collect().data as JSON right after loading
+    property string loadProblem: ""         // why the saved settings cannot be edited here
 
-    function _arr(v) { return (v && typeof v.length === "number") ? v : [] }
+    readonly property string editState: service ? service.editState : "idle"
+    readonly property bool inReview: editState === "review" || editState === "nochange" || editState === "saving"
+                                     || editState === "saved" || editState === "error" || editState === "previewing"
 
-    // The editor shows every saved value in its own box. A hand-edited file with far
-    // more entries than the providers accept, with values longer than a box takes, or
-    // with entries of an unexpected shape could neither be drawn cheaply nor saved
-    // without silently cutting or dropping something. In that case nothing is loaded
-    // and the person is told to edit the file by hand.
+    // ── Paste ────────────────────────────────────────────────────────────────
+    PasteReader {
+        id: pasteReader
+        pluginDir: root.service ? String(root.service._pluginDir || "") : ""
+        onFinished: function(request, code, text) { root._pasteDone(request, code, text) }
+    }
+    property int pasteRequest: 0
+    property Item pasteTarget: null         // the box that asked; becomes null if it is removed meanwhile
+    function requestPaste(field, primary) {
+        if (pasteReader.busy) return
+        var request = pasteReader.start(field.limit, primary)
+        if (request === 0) { field.notify("Could not paste"); return }
+        pasteRequest = request
+        pasteTarget = field
+    }
+    function _pasteDone(request, code, text) {
+        if (request !== pasteRequest) return
+        var field = pasteTarget
+        pasteTarget = null
+        if (field) field.pasteResult(code, text)
+    }
+
+    // ── Load ─────────────────────────────────────────────────────────────────
+    // A hand-edited file with more entries than the providers accept, values longer
+    // than a box takes, or entries of an unexpected shape could neither be drawn
+    // cheaply nor saved without silently cutting or dropping something. Then nothing
+    // is loaded and the person is told to edit the file by hand.
     function _checkConfig(cfg) {
         var text = function(v, max) { return typeof v === "string" && v.length <= max }
         var list = function(v, max, itemOk) {
             if (v === undefined || v === null) return true
-            if (!v || typeof v.length !== "number" || typeof v === "string" || v.length > max) return false
+            if (typeof v === "string" || !v || typeof v.length !== "number" || v.length > max) return false
             for (var i = 0; i < v.length; i++) if (!itemOk(v[i])) return false
             return true
         }
         var targetOk = function(t) {
             if (!t || typeof t !== "object" || typeof t.length === "number") return false
             for (var key in t) if (key !== "organization" && key !== "project") return false
-            return text(t.organization, 200) && text(t.project, 64)
+            return text(t.organization, orgLimit) && text(t.project, projectLimit)
         }
         var az = cfg.azureDevOps, gh = cfg.github, k = cfg.kubernetes
         if (az && typeof az === "object" && !list(az.targets, maxTargets, targetOk)) return "azureDevOps.targets"
-        if (gh && typeof gh === "object" && !list(gh.repos, maxRepos, function(v) { return text(v, 140) })) return "github.repos"
+        if (gh && typeof gh === "object" && !list(gh.repos, maxRepos, function(v) { return text(v, repoLimit) })) return "github.repos"
         if (k && typeof k === "object") {
-            if (!list(k.contexts, maxContexts, function(v) { return text(v, 253) })) return "kubernetes.contexts"
-            if (!list(k.namespaces, maxNamespaces, function(v) { return text(v, 63) })) return "kubernetes.namespaces"
-            if (!list(k.excludeNamespaces, maxNamespaces, function(v) { return text(v, 63) })) return "kubernetes.excludeNamespaces"
+            if (!list(k.contexts, maxContexts, function(v) { return text(v, contextLimit) })) return "kubernetes.contexts"
+            if (!list(k.namespaces, maxNamespaces, function(v) { return text(v, namespaceLimit) })) return "kubernetes.namespaces"
+            if (!list(k.excludeNamespaces, maxNamespaces, function(v) { return text(v, namespaceLimit) })) return "kubernetes.excludeNamespaces"
         }
         return ""
     }
 
+    function _items(v) { return (v && typeof v !== "string" && typeof v.length === "number") ? v : [] }
+
     function load() {
-        // A result left over from an earlier session of the editor (for example
-        // "Saved" after the panel was closed) must not show up again.
+        // A result left over from an earlier use of the editor must not show again.
         if (service && service.editState !== "saving" && service.editState !== "previewing") service.resetConfigEdit()
-        var cfg = (service && service._config) ? service._config : {}
-        targetsModel.clear(); reposModel.clear(); nsModel.clear(); exModel.clear()
-        ctxSelected = []; allContexts = false; mockData = false
+        var cfg = (service && service._config && typeof service._config === "object") ? service._config : {}
+        targets.clear(); repos.clear(); included.clear(); excluded.clear()
+        selectedContexts = []; allContexts = false; mockData = false
+        pendingInclude = ""; pendingExclude = ""
         loadProblem = _checkConfig(cfg)
         if (loadProblem !== "") { original = ""; rev++; return }
-        var t = _arr(cfg.azureDevOps ? cfg.azureDevOps.targets : null)
+        var t = _items(cfg.azureDevOps ? cfg.azureDevOps.targets : null)
         for (var i = 0; i < t.length; i++)
-            if (t[i] && typeof t[i] === "object")
-                targetsModel.append({ organization: String(t[i].organization || ""), project: String(t[i].project || "") })
-        var r = _arr(cfg.github ? cfg.github.repos : null)
-        for (var j = 0; j < r.length; j++) if (typeof r[j] === "string") reposModel.append({ value: r[j] })
+            targets.append({ organization: t[i].organization, project: t[i].project })
+        var r = _items(cfg.github ? cfg.github.repos : null)
+        for (var j = 0; j < r.length; j++) repos.append({ value: r[j] })
         var k = cfg.kubernetes || {}
-        var sel = [], c = _arr(k.contexts)
-        for (var m = 0; m < c.length; m++) if (typeof c[m] === "string") sel.push(c[m])
-        ctxSelected = sel
+        selectedContexts = _items(k.contexts).slice()
         allContexts = k.allContexts === true
+        var n = _items(k.namespaces), e = _items(k.excludeNamespaces)
+        for (var a = 0; a < n.length; a++) included.append({ value: n[a] })
+        for (var b = 0; b < e.length; b++) excluded.append({ value: e[b] })
         mockData = !!(cfg.development && cfg.development.mockData === true)
-        var n = _arr(k.namespaces), e = _arr(k.excludeNamespaces)
-        for (var a = 0; a < n.length; a++) if (typeof n[a] === "string") nsModel.append({ value: n[a] })
-        for (var b = 0; b < e.length; b++) if (typeof e[b] === "string") exModel.append({ value: e[b] })
-        nsPending = ""; exPending = ""
-        original = JSON.stringify(collect())
+        original = JSON.stringify(collect().data)
         rev++
         if (service) service.loadKubeContexts()
     }
+    Component.onCompleted: load()
 
-    function _values(model, key) {
-        var out = []
-        for (var i = 0; i < model.count; i++) out.push(String(model.get(i)[key]).trim())
-        return out
-    }
-
-    // The changes in the shape config_edit.py expects. Rows left completely
-    // blank are ignored.
+    // ── The draft as the backend expects it ──────────────────────────────────
+    // Rows left completely blank are left out. rows.* remember which row each sent
+    // entry came from, so a backend message ("github.repos.1") lands on the right row.
     function collect() {
-        var targets = []
-        for (var i = 0; i < targetsModel.count; i++) {
-            var o = String(targetsModel.get(i).organization).trim(), p = String(targetsModel.get(i).project).trim()
-            if (o !== "" || p !== "") targets.push({ organization: o, project: p })
+        var tg = [], tgRows = [], rp = [], rpRows = [], i
+        for (i = 0; i < targets.count; i++) {
+            var o = String(targets.get(i).organization).trim(), p = String(targets.get(i).project).trim()
+            if (o !== "" || p !== "") { tg.push({ organization: o, project: p }); tgRows.push(i) }
         }
-        var repos = _values(reposModel, "value").filter(function(s) { return s !== "" })
+        for (i = 0; i < repos.count; i++) {
+            var v = String(repos.get(i).value).trim()
+            if (v !== "") { rp.push(v); rpRows.push(i) }
+        }
+        var inc = [], exc = []
+        for (i = 0; i < included.count; i++) inc.push(String(included.get(i).value))
+        for (i = 0; i < excluded.count; i++) exc.push(String(excluded.get(i).value))
         return {
-            azureDevOps: { targets: targets },
-            github: { repos: repos },
-            kubernetes: {
-                contexts: ctxSelected.slice(),
-                allContexts: allContexts,
-                namespaces: _values(nsModel, "value"),
-                excludeNamespaces: _values(exModel, "value")
+            data: {
+                azureDevOps: { targets: tg },
+                github: { repos: rp },
+                kubernetes: { contexts: selectedContexts.slice(), allContexts: allContexts, namespaces: inc, excludeNamespaces: exc },
+                development: { mockData: mockData }
             },
-            development: { mockData: mockData }
+            rows: { targets: tgRows, repos: rpRows }
         }
     }
 
-    // ── Early checks (same rules as the backend) ─────────────────────────────
-    readonly property var azureHosts: ["dev.azure.com", "visualstudio.com"]
-    function orgError(s) {
-        if (s === "") return "Required"
-        if (s.length > 200 || /[\s\\\u0000-\u001f\u007f]/.test(s)) return "Use https://dev.azure.com/<organization>"
-        var m = /^https:\/\/([^\/@:?#]+)(?::\d+)?(\/[^?#]*)?$/.exec(s)
-        if (!m) return "Use https://dev.azure.com/<organization>"
-        var host = m[1].toLowerCase()
-        for (var i = 0; i < azureHosts.length; i++)
-            if (host === azureHosts[i] || host.endsWith("." + azureHosts[i])) return ""
-        return "Use https://dev.azure.com/<organization>"
-    }
-    function projectError(s) {
-        if (s === "") return "Required"
-        return /^\w[\w\s.\-]{0,63}$/.test(s) ? "" : "Letters, digits, spaces, '-', '.' and '_' (max 64)"
-    }
-    function repoError(s) {
+    // ── Early hints ──────────────────────────────────────────────────────────
+    function repoShapeError(s) {
         if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/.test(s)) return "Use owner/repo, for example my-org/web-app"
         return /^\.+$/.test(s.split("/")[1]) ? "Use owner/repo, for example my-org/web-app" : ""
     }
-    function nsError(s) {
-        return (s.length <= 63 && /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(s)) ? "" : "Lowercase letters, digits and '-' (a Kubernetes namespace)"
-    }
-    function contextError(s) {
-        return /^[A-Za-z0-9][A-Za-z0-9._:\/@=+,~#-]{0,252}$/.test(s) ? "" : "Not a valid context name"
+    function namespaceShapeError(s) {
+        return (s.length <= namespaceLimit && /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(s)) ? "" : "Lowercase letters, digits and '-' (a Kubernetes namespace)"
     }
 
-    // field -> message, for what is wrong right now (own checks + the backend's last answer)
-    readonly property var errors: {
+    // Row-level messages: key -> message. Keys: "t<row>.o", "t<row>.p", "t<row>", "r<row>",
+    // "i<row>", "x<row>", and the section ones "targets", "repos", "contexts", "include", "exclude".
+    readonly property var problems: {
         rev
-        var out = {}
-        var seen = {}, i, v
-        for (i = 0; i < targetsModel.count; i++) {
-            var o = String(targetsModel.get(i).organization).trim(), p = String(targetsModel.get(i).project).trim()
-            if (o === "" && p === "") continue
-            var eo = orgError(o), ep = projectError(p)
-            if (eo) out["azureDevOps.targets." + i + ".organization"] = eo
-            if (ep) out["azureDevOps.targets." + i + ".project"] = ep
-            if (!eo && !ep) {
-                var key = o.replace(/\/+$/, "").toLowerCase() + "|" + p.toLowerCase()
-                if (seen[key]) out["azureDevOps.targets." + i] = "Listed twice"
+        var out = {}, i, seen = {}
+        var c = collect()
+        for (i = 0; i < c.data.azureDevOps.targets.length; i++) {
+            var t = c.data.azureDevOps.targets[i], row = c.rows.targets[i]
+            if (t.organization === "") out["t" + row + ".o"] = "Required"
+            if (t.project === "") out["t" + row + ".p"] = "Required"
+            if (t.organization !== "" && t.project !== "") {
+                var key = t.organization.replace(/\/+$/, "").toLowerCase() + "|" + t.project.toLowerCase()
+                if (seen[key]) out["t" + row] = "Listed twice"
                 seen[key] = true
             }
         }
         seen = {}
-        for (i = 0; i < reposModel.count; i++) {
-            v = String(reposModel.get(i).value).trim()
-            if (v === "") continue
-            var er = repoError(v)
-            if (er) out["github.repos." + i] = er
-            else if (seen[v.toLowerCase()]) out["github.repos." + i] = "Listed twice"
-            else seen[v.toLowerCase()] = true
+        for (i = 0; i < c.data.github.repos.length; i++) {
+            var rp = c.data.github.repos[i], rrow = c.rows.repos[i], e = repoShapeError(rp)
+            if (e) out["r" + rrow] = e
+            else if (seen[rp.toLowerCase()]) out["r" + rrow] = "Listed twice"
+            else seen[rp.toLowerCase()] = true
         }
-        if (targetsModel.count > maxTargets) out["azureDevOps.targets"] = "At most " + maxTargets + " targets"
-        if (nsPending.trim() !== "") out["kubernetes.namespaces.add"] = "Press Enter to add it, or clear the box"
-        if (exPending.trim() !== "") out["kubernetes.excludeNamespaces.add"] = "Press Enter to add it, or clear the box"
+        if (pendingInclude.trim() !== "") out.include = "Press Enter to add it, or clear the box"
+        if (pendingExclude.trim() !== "") out.exclude = "Press Enter to add it, or clear the box"
+        // The backend's last answer, put on the rows it is about.
         var srv = service ? service.editErrors : null
-        if (srv) for (var f in srv) if (out[f] === undefined) out[f] = String(srv[f])
+        if (srv) {
+            for (var f in srv) {
+                var m, msg = String(srv[f])
+                if ((m = /^azureDevOps\.targets\.(\d+)\.(organization|project)$/.exec(f))) {
+                    var tr = c.rows.targets[parseInt(m[1])]
+                    if (tr !== undefined && out["t" + tr + "." + m[2].charAt(0)] === undefined) out["t" + tr + "." + m[2].charAt(0)] = msg
+                } else if ((m = /^azureDevOps\.targets\.(\d+)$/.exec(f))) {
+                    var tr2 = c.rows.targets[parseInt(m[1])]
+                    if (tr2 !== undefined && out["t" + tr2] === undefined) out["t" + tr2] = msg
+                } else if ((m = /^github\.repos\.(\d+)$/.exec(f))) {
+                    var rr = c.rows.repos[parseInt(m[1])]
+                    if (rr !== undefined && out["r" + rr] === undefined) out["r" + rr] = msg
+                } else if ((m = /^kubernetes\.namespaces\.(\d+)$/.exec(f))) {
+                    if (out["i" + m[1]] === undefined) out["i" + m[1]] = msg
+                } else if ((m = /^kubernetes\.excludeNamespaces\.(\d+)$/.exec(f))) {
+                    if (out["x" + m[1]] === undefined) out["x" + m[1]] = msg
+                } else if (f.indexOf("azureDevOps") === 0) { if (out.targets === undefined) out.targets = msg }
+                else if (f.indexOf("github") === 0) { if (out.repos === undefined) out.repos = msg }
+                else if (f.indexOf("kubernetes.contexts") === 0 || f === "kubernetes.allContexts") { if (out.contexts === undefined) out.contexts = msg }
+                else if (f.indexOf("kubernetes.namespaces") === 0) { if (out.include === undefined) out.include = msg }
+                else if (f.indexOf("kubernetes.excludeNamespaces") === 0) { if (out.exclude === undefined) out.exclude = msg }
+            }
+        }
         return out
     }
-    readonly property int errorCount: { var n = 0; for (var k in errors) n++; return n }
-    readonly property bool dirty: { rev; return JSON.stringify(collect()) !== original }
-    readonly property int changedGroups: {
-        rev
-        var a = JSON.parse(original || "{}"), b = collect(), n = 0
-        function differs(x, y) { return JSON.stringify(x) !== JSON.stringify(y) }
-        if (differs(a.azureDevOps, b.azureDevOps)) n++
-        if (differs(a.github, b.github)) n++
-        if (differs(a.kubernetes ? [a.kubernetes.contexts, a.kubernetes.allContexts] : 0, [b.kubernetes.contexts, b.kubernetes.allContexts])) n++
-        if (differs(a.kubernetes ? [a.kubernetes.namespaces, a.kubernetes.excludeNamespaces] : 0, [b.kubernetes.namespaces, b.kubernetes.excludeNamespaces])) n++
-        if (differs(a.development ? a.development.mockData : false, b.development.mockData)) n++
-        return n
+    readonly property int problemCount: { var n = 0; for (var k in problems) n++; return n }
+    readonly property bool dirty: { rev; return JSON.stringify(collect().data) !== original }
+    function problem(key) { return problems[key] || "" }
+
+    // ── Editing ──────────────────────────────────────────────────────────────
+    function touched() {
+        rev++
+        // The backend's message belongs to the draft that was sent: the next edit clears it.
+        if (service && service.editState === "invalid") service.resetConfigEdit()
     }
-    function err(field) { return errors[field] || "" }
-
-    readonly property string editState: service ? service.editState : "idle"
-    readonly property bool inReview: editState === "review" || editState === "nochange" || editState === "saving"
-                                     || editState === "saved" || editState === "error" || editState === "previewing"
-
+    function addTarget() { if (targets.count < maxTargets) { targets.append({ organization: "", project: "" }); touched() } }
+    function addRepo() { if (repos.count < maxRepos) { repos.append({ value: "" }); touched() } }
+    function removeRow(model, index) { if (index >= 0 && index < model.count) { model.remove(index); touched() } }
+    function setField(model, index, role, text) {
+        if (index >= 0 && index < model.count) { model.setProperty(index, role, text); touched() }
+    }
     function toggleContext(name) {
-        var cur = ctxSelected.slice(), at = cur.indexOf(name)
+        var cur = selectedContexts.slice(), at = cur.indexOf(name)
         if (at >= 0) cur.splice(at, 1)
         else if (cur.length < maxContexts) cur.push(name)
-        ctxSelected = cur
-        rev++
+        selectedContexts = cur
+        touched()
     }
-    function addNamespace(model, pendingProp, field, text) {
+    // Returns "" when added, or the reason it was not.
+    function addNamespace(model, text) {
         var s = String(text).trim()
         if (s === "") return ""
-        var e = nsError(s)
+        var e = namespaceShapeError(s)
         if (e) return e
-        if (_values(model, "value").indexOf(s) >= 0) return "Listed twice"
+        for (var i = 0; i < model.count; i++) if (model.get(i).value === s) return "Listed twice"
         if (model.count >= maxNamespaces) return "At most " + maxNamespaces + " namespaces"
         model.append({ value: s })
-        rev++
+        touched()
         return ""
     }
 
     function review() {
-        if (errorCount > 0 || !dirty || !service) return
-        service.previewConfigEdit(collect())
-    }
-    function discard() {
-        if (service) service.resetConfigEdit()
-        load()
-        closed()
+        if (problemCount > 0 || !dirty || !service) return
+        service.previewConfigEdit(collect().data)
     }
     function save() { if (service) service.applyConfigEdit() }
-    function backToForm() {
-        if (service) service.resetConfigEdit()
-        rev++
-    }
+    function backToForm() { if (service) service.resetConfigEdit(); rev++ }
+    function cancel() { if (service) service.resetConfigEdit(); load(); closed() }
 
-    Component.onCompleted: load()
-
-    // When the backend rejects a value the form is shown again with its message.
-    // The message belongs to the draft that was sent: the next edit clears it, so
-    // a corrected field is never held back by an old answer.
-    onRevChanged: { if (service && service.editState === "invalid") service.resetConfigEdit() }
-    // After a successful save the editor closes; the panel shows the new values.
     Timer {
         id: closeSoon
         interval: 900
@@ -269,175 +285,22 @@ Column {
     }
 
     // ── Pieces ───────────────────────────────────────────────────────────────
-    component Caption: Text {
-        textFormat: Text.PlainText
-        color: root.textColor
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.caption
-        font.bold: true
-        opacity: 0.4
-    }
-
-    component Hint: Text {
-        textFormat: Text.PlainText
+    component Label: Text {
         width: parent ? parent.width : 0
         wrapMode: Text.WordWrap
+        textFormat: Text.PlainText
         color: root.textColor
-        opacity: 0.45
         font.family: root.fontFamily
         font.pixelSize: Style.font.caption
     }
-
-    component Problem: Text {
+    component Caption: Label { font.bold: true; opacity: 0.4 }
+    component Hint: Label { opacity: 0.45 }
+    component Problem: Label {
         property string message: ""
+        objectName: "problemText"
         visible: message !== ""
-        width: parent ? parent.width : 0
-        wrapMode: Text.WordWrap
-        textFormat: Text.PlainText
         text: message
         color: root.bad
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.caption
-    }
-
-    // A single-line text box.
-    component Field: Rectangle {
-        id: field
-        property alias text: input.text
-        property string placeholder: ""
-        property bool invalid: false
-        property int limit: 200
-        signal edited()
-        signal accepted()
-        property alias input: input
-        property string pasteMessage: ""
-
-        // Bounded paste (see the note at the top of this file).
-        function paste(primary) {
-            if (pasteProc.running) return
-            if (!root.service || !root.service._pluginDir) { field.showPaste("Cannot paste here"); return }
-            field.pasteMessage = ""
-            pasteProc._out = ""
-            var cmd = ["/usr/bin/python3", root.service._pluginDir + "/scripts/paste_text.py", String(field.limit)]
-            if (primary) cmd.push("--primary")
-            pasteProc.command = cmd
-            pasteProc.running = true
-            pasteWatchdog.restart()
-        }
-        function showPaste(message) {
-            field.pasteMessage = message
-            pasteMessageTimer.restart()
-        }
-        function insertPasted(txt) {
-            var s = input.selectionStart, e = input.selectionEnd
-            if (input.text.length - (e - s) + txt.length > field.limit) { field.showPaste("Too long to paste"); return }
-            if (e > s) input.remove(s, e)
-            input.insert(input.cursorPosition, txt)
-            field.edited()
-        }
-
-        Process {
-            id: pasteProc
-            property string _out: ""
-            running: false
-            stdout: StdioCollector {
-                waitForEnd: true
-                onStreamFinished: pasteProc._out = text
-            }
-            onExited: function(exitCode) {
-                pasteWatchdog.stop()
-                var txt = String(pasteProc._out || "")
-                if (exitCode === 0 && txt.length > 0 && txt.length <= field.limit) field.insertPasted(txt)
-                else field.showPaste((exitCode === 2 || (exitCode === 0 && txt.length > field.limit)) ? "Too long to paste"
-                                   : exitCode === 3 ? "Nothing to paste"
-                                   : exitCode === 4 ? "wl-paste is not installed"
-                                   : "Could not paste")
-            }
-        }
-        // The script gives up by itself after 2 s; this only covers a script that does not start.
-        Timer { id: pasteWatchdog; interval: 4000; repeat: false; onTriggered: { if (pasteProc.running) pasteProc.running = false } }
-        Timer { id: pasteMessageTimer; interval: 2500; repeat: false; onTriggered: field.pasteMessage = "" }
-
-        height: Style.space(26)
-        radius: Style.space(4)
-        color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.06)
-        border.width: 1
-        border.color: invalid ? root.bad : Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, input.activeFocus ? 0.5 : 0.22)
-        clip: true
-        TextInput {
-            id: input
-            objectName: "fieldInput"
-            anchors.fill: parent
-            anchors.leftMargin: Style.space(7)
-            anchors.rightMargin: Style.space(7)
-            verticalAlignment: TextInput.AlignVCenter
-            color: root.textColor
-            selectionColor: root.accent
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.body
-            maximumLength: field.limit
-            selectByMouse: true
-            onTextEdited: field.edited()
-            onAccepted: field.accepted()
-            // Ctrl+V and Shift+Insert: never let Qt read the clipboard itself.
-            Keys.onPressed: function(event) {
-                if (event.matches(StandardKey.Paste)) {
-                    event.accepted = true
-                    field.paste(false)
-                }
-            }
-        }
-        // Middle click would paste the primary selection natively: take it over.
-        MouseArea {
-            objectName: "middlePaste"
-            anchors.fill: parent
-            acceptedButtons: Qt.MiddleButton
-            onClicked: function(mouse) { input.forceActiveFocus(); field.paste(true) }
-        }
-        Text {
-            objectName: "pasteMessage"
-            visible: field.pasteMessage !== ""
-            anchors.right: parent.right
-            anchors.rightMargin: Style.space(6)
-            anchors.verticalCenter: parent.verticalCenter
-            textFormat: Text.PlainText
-            text: field.pasteMessage
-            color: root.bad
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-        }
-        Text {
-            visible: input.text === "" && !input.activeFocus
-            anchors.fill: input
-            verticalAlignment: Text.AlignVCenter
-            text: field.placeholder
-            textFormat: Text.PlainText
-            color: root.textColor
-            opacity: 0.3
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.body
-            elide: Text.ElideRight
-        }
-    }
-
-    // Small round "x" (remove) and text buttons.
-    component IconButton: Rectangle {
-        id: ib
-        property string glyph: "×"
-        signal clicked()
-        width: Style.space(24); height: Style.space(24)
-        radius: width / 2
-        color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, ibArea.containsMouse ? 0.16 : 0.0)
-        Text {
-            anchors.centerIn: parent
-            textFormat: Text.PlainText
-            text: ib.glyph
-            color: root.textColor
-            opacity: 0.7
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.body
-        }
-        MouseArea { id: ibArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ib.clicked() }
     }
 
     component Button: Rectangle {
@@ -450,8 +313,8 @@ Column {
         height: Style.space(28)
         radius: Style.space(5)
         opacity: enabledButton ? 1.0 : 0.4
-        color: primary ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, btnArea.containsMouse && enabledButton ? 0.40 : 0.28)
-                       : Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, btnArea.containsMouse && enabledButton ? 0.14 : 0.06)
+        color: primary ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.28)
+                       : Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.06)
         border.width: 1
         border.color: primary ? root.accent : Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.25)
         Text {
@@ -465,12 +328,29 @@ Column {
             font.bold: btn.primary
         }
         MouseArea {
-            id: btnArea
             anchors.fill: parent
-            hoverEnabled: true
             cursorShape: btn.enabledButton ? Qt.PointingHandCursor : Qt.ArrowCursor
             onClicked: { if (btn.enabledButton) btn.clicked() }
         }
+    }
+
+    // Small round "×".
+    component RemoveButton: Rectangle {
+        id: rb
+        signal clicked()
+        width: Style.space(24); height: Style.space(24)
+        radius: width / 2
+        color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, rbArea.containsMouse ? 0.16 : 0.0)
+        Text {
+            anchors.centerIn: parent
+            textFormat: Text.PlainText
+            text: "×"
+            color: root.textColor
+            opacity: 0.7
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.body
+        }
+        MouseArea { id: rbArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: rb.clicked() }
     }
 
     component Card: Rectangle {
@@ -491,262 +371,263 @@ Column {
         }
     }
 
-    // Chips (with an "x") + an "add" box for a list of namespaces.
-    component NsEditor: Column {
-        id: ns
+    component Check: Row {
+        id: chk
+        property bool on: false
         property string label: ""
-        property var model: null
-        property color chipColor: root.accent
-        property string field: ""          // "kubernetes.namespaces"
-        property string pendingText: ""
-        signal pendingChanged(string text)
-        property string localError: ""
-        width: parent ? parent.width : 0
-        spacing: Style.space(4)
-
+        signal toggled()
+        spacing: Style.space(8)
+        Rectangle {
+            width: Style.space(16); height: Style.space(16); radius: Style.space(3)
+            color: chk.on ? root.accent : "transparent"
+            border.width: 1
+            border.color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.5)
+            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: chk.toggled() }
+        }
         Text {
             textFormat: Text.PlainText
-            text: ns.label
+            text: chk.label
             color: root.textColor
-            opacity: 0.55
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.body
+            MouseArea { anchors.fill: parent; onClicked: chk.toggled() }
+        }
+    }
+
+    // A single-line text box. Typing only: paste is off (see the top of this file).
+    component Field: Rectangle {
+        id: field
+        property string value: ""           // what the box shows; kept in sync with the draft
+        property string placeholder: ""
+        property bool invalid: false
+        property int limit: 200
+        property string notice: ""
+        signal edited(string text)
+        signal accepted(string text)
+        property alias input: input
+
+        function notify(message) { field.notice = message; noticeTimer.restart() }
+        // The answer of the paste reader for this box.
+        function pasteResult(code, text) {
+            if (code !== 0) {
+                notify(code === 2 ? "Too long to paste" : code === 3 ? "Nothing to paste"
+                     : code === 4 ? "Paste is not available" : code === 6 ? "Paste one plain line" : "Could not paste")
+                return
+            }
+            if (text === "") { notify("Nothing to paste"); return }
+            var start = input.selectionStart, end = input.selectionEnd
+            if (input.text.length - (end - start) + text.length > field.limit) { notify("Too long to paste"); return }
+            if (end > start) input.remove(start, end)
+            input.insert(start, text)
+            field.edited(input.text)
+        }
+        Timer { id: noticeTimer; interval: 2500; onTriggered: field.notice = "" }
+
+        height: Style.space(26)
+        radius: Style.space(4)
+        color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.06)
+        border.width: 1
+        border.color: invalid ? root.bad : Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, input.activeFocus ? 0.5 : 0.22)
+        clip: true
+        TextInput {
+            id: input
+            objectName: "fieldInput"
+            anchors.fill: parent
+            anchors.leftMargin: Style.space(7)
+            anchors.rightMargin: Style.space(7)
+            verticalAlignment: TextInput.AlignVCenter
+            color: root.textColor
+            selectionColor: root.accent
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.body
+            maximumLength: field.limit
+            selectByMouse: true
+            text: field.value
+            onTextEdited: field.edited(text)
+            onAccepted: field.accepted(text)
+            // Ctrl+V and Shift+Insert: never let Qt read the clipboard; use the bounded reader.
+            Keys.onPressed: function(event) {
+                if (event.matches(StandardKey.Paste)) { event.accepted = true; root.requestPaste(field, false) }
+            }
+        }
+        // The middle click would paste the primary selection natively: take it over.
+        MouseArea {
+            objectName: "middleClick"
+            anchors.fill: parent
+            acceptedButtons: Qt.MiddleButton
+            onClicked: { input.forceActiveFocus(); root.requestPaste(field, true) }
+        }
+        Text {
+            objectName: "noPasteMessage"
+            visible: field.notice !== ""
+            anchors.right: parent.right
+            anchors.rightMargin: Style.space(6)
+            anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
+            text: field.notice
+            color: root.bad
             font.family: root.fontFamily
             font.pixelSize: Style.font.caption
         }
+        Text {
+            visible: input.text === "" && !input.activeFocus
+            anchors.fill: input
+            verticalAlignment: Text.AlignVCenter
+            text: field.placeholder
+            textFormat: Text.PlainText
+            color: root.textColor
+            opacity: 0.3
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.body
+            elide: Text.ElideRight
+        }
+    }
+
+    component Chip: Rectangle {
+        id: chip
+        property string label: ""
+        property bool on: true
+        property bool removable: false
+        signal clicked()
+        signal removed()
+        height: Style.space(24)
+        width: Math.min(chipText.implicitWidth + Style.space(removable ? 34 : 20), root.width - Style.space(20))
+        radius: height / 2
+        color: on ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.30) : "transparent"
+        border.width: 1
+        border.color: on ? root.accent : Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.3)
+        Text {
+            id: chipText
+            x: Style.space(10)
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(implicitWidth, chip.width - Style.space(chip.removable ? 34 : 20))
+            textFormat: Text.PlainText
+            text: chip.label
+            elide: Text.ElideRight
+            color: root.textColor
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
+        }
+        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: chip.clicked() }
+        Text {
+            visible: chip.removable
+            anchors.right: parent.right
+            anchors.rightMargin: Style.space(8)
+            anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
+            text: "×"
+            color: root.textColor
+            font.pixelSize: Style.font.body
+            MouseArea { anchors.fill: parent; anchors.margins: -4; cursorShape: Qt.PointingHandCursor; onClicked: chip.removed() }
+        }
+    }
+
+    // A list of namespaces: chips with a "×" and an "add" box (Enter adds).
+    component NamespaceList: Column {
+        id: nl
+        property string title: ""
+        property var model: null
+        property string prefix: ""          // "i" or "x" (problem keys)
+        property string sectionKey: ""      // "include" or "exclude"
+        property string pending: ""
+        property string addError: ""
+        signal pendingEdited(string text)
+        width: parent ? parent.width : 0
+        spacing: Style.space(4)
+
+        Label { text: nl.title; opacity: 0.55 }
         Flow {
             width: parent.width
             spacing: Style.space(6)
             Repeater {
-                model: ns.model
-                delegate: Rectangle {
-                    width: chipText.implicitWidth + chipX.width + Style.space(12)
-                    height: Style.space(24)
-                    radius: Style.space(5)
-                    color: Qt.rgba(ns.chipColor.r, ns.chipColor.g, ns.chipColor.b, 0.16)
-                    border.width: 1
-                    border.color: Qt.rgba(ns.chipColor.r, ns.chipColor.g, ns.chipColor.b, 0.30)
-                    Text {
-                        id: chipText
-                        x: Style.space(8)
-                        anchors.verticalCenter: parent.verticalCenter
-                        textFormat: Text.PlainText
-                        text: model.value
-                        color: ns.chipColor
-                        font.family: root.fontFamily
-                        font.pixelSize: Style.font.body
-                    }
-                    IconButton {
-                        id: chipX
-                        objectName: "removeNamespace"
-                        x: parent.width - width - Style.space(2)
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Style.space(20); height: Style.space(20)
-                        onClicked: { ns.model.remove(index); root.rev++ }
-                    }
+                model: nl.model
+                delegate: Chip {
+                    objectName: nl.prefix + "Chip"
+                    label: model.value
+                    removable: true
+                    on: root.problem(nl.prefix + index) === ""
+                    onRemoved: root.removeRow(nl.model, index)
                 }
             }
         }
         Field {
-            id: addBox
-            objectName: "addNamespace"
+            objectName: nl.sectionKey + "Add"
             width: parent.width
-            placeholder: "Add a namespace and press Enter"
-            limit: 63
-            invalid: ns.localError !== "" || root.err(ns.field + ".add") !== ""
-            onEdited: { ns.localError = ""; ns.pendingChanged(text) }
-            onAccepted: {
-                var e = root.addNamespace(ns.model, "", ns.field, text)
-                ns.localError = e
-                if (e === "") { text = ""; ns.pendingChanged("") }
+            limit: root.namespaceLimit
+            placeholder: "add a namespace and press Enter"
+            invalid: nl.addError !== "" || root.problem(nl.sectionKey) !== ""
+            value: nl.pending
+            onEdited: function(text) { nl.addError = ""; nl.pendingEdited(text) }
+            onAccepted: function(text) {
+                var err = root.addNamespace(nl.model, text)
+                nl.addError = err
+                if (err === "") { nl.pendingEdited(""); value = "" }
             }
         }
-        Problem { message: ns.localError !== "" ? ns.localError : root.err(ns.field + ".add") }
+        Problem { message: nl.addError !== "" ? nl.addError : root.problem(nl.sectionKey) }
         Repeater {
-            model: ns.model
-            delegate: Problem { message: root.err(ns.field + "." + index) }
+            model: nl.model
+            delegate: Problem { message: root.problem(nl.prefix + index) !== "" ? model.value + ": " + root.problem(nl.prefix + index) : "" }
         }
     }
 
     // ── The form ─────────────────────────────────────────────────────────────
+    Card {
+        objectName: "loadProblemCard"
+        visible: root.loadProblem !== ""
+        Caption { text: "CANNOT EDIT HERE" }
+        Label { text: "The saved value of " + root.loadProblem + " is too large or has a shape this form cannot show without changing it. Edit config.json by hand." }
+        Button { objectName: "closeProblem"; label: "Close"; onClicked: root.closed() }
+    }
+
     Column {
-        id: form
+        objectName: "form"
         width: parent.width
         spacing: Style.space(12)
         visible: !root.inReview && root.loadProblem === ""
-
-        Text {
-            textFormat: Text.PlainText
-            objectName: "editorIntro"
-            width: parent.width
-            wrapMode: Text.WordWrap
-            text: "Changes stay here until you press “Review & save”. Nothing is written before that."
-            color: root.textColor
-            opacity: 0.55
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.caption
-        }
-
-        Text {
-            textFormat: Text.PlainText
-            objectName: "editorBackendError"
-            visible: root.editState === "invalid"
-            width: parent.width
-            wrapMode: Text.WordWrap
-            text: "Some values were not accepted. Fix the marked fields and try again."
-            color: root.bad
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.body
-        }
 
         // Azure DevOps
         Card {
             Caption { text: "AZURE DEVOPS TARGETS" }
             Repeater {
-                model: targetsModel
+                model: targets
                 delegate: Column {
                     width: parent.width
-                    spacing: Style.space(3)
+                    spacing: Style.space(2)
                     Row {
                         width: parent.width
-                        spacing: Style.space(4)
-                        Column {
-                            width: parent.width - Style.space(28)
-                            spacing: Style.space(4)
-                            Field {
-                                objectName: "targetOrganization"
-                                width: parent.width
-                                placeholder: "https://dev.azure.com/my-org"
-                                invalid: root.err("azureDevOps.targets." + index + ".organization") !== ""
-                                Component.onCompleted: text = model.organization
-                                onEdited: { targetsModel.setProperty(index, "organization", text); root.rev++ }
-                            }
-                            Problem { message: root.err("azureDevOps.targets." + index + ".organization") }
-                            Field {
-                                objectName: "targetProject"
-                                width: parent.width
-                                placeholder: "Project name"
-                                limit: 64
-                                invalid: root.err("azureDevOps.targets." + index + ".project") !== ""
-                                Component.onCompleted: text = model.project
-                                onEdited: { targetsModel.setProperty(index, "project", text); root.rev++ }
-                            }
-                            Problem { message: root.err("azureDevOps.targets." + index + ".project") }
-                            Problem { message: root.err("azureDevOps.targets." + index) }
+                        spacing: Style.space(6)
+                        Field {
+                            objectName: "targetOrganization"
+                            width: (parent.width - Style.space(36)) * 0.6
+                            limit: root.orgLimit
+                            placeholder: "https://dev.azure.com/<organization>"
+                            invalid: root.problem("t" + index + ".o") !== "" || root.problem("t" + index) !== ""
+                            value: model.organization
+                            onEdited: function(text) { root.setField(targets, index, "organization", text) }
                         }
-                        IconButton {
-                            objectName: "removeTarget"
-                            onClicked: { targetsModel.remove(index); root.rev++ }
+                        Field {
+                            objectName: "targetProject"
+                            width: (parent.width - Style.space(36)) * 0.4
+                            limit: root.projectLimit
+                            placeholder: "project"
+                            invalid: root.problem("t" + index + ".p") !== "" || root.problem("t" + index) !== ""
+                            value: model.project
+                            onEdited: function(text) { root.setField(targets, index, "project", text) }
                         }
+                        RemoveButton { objectName: "removeTarget"; onClicked: root.removeRow(targets, index) }
                     }
-                    Rectangle {
-                        visible: index < targetsModel.count - 1
-                        width: parent.width; height: 1
-                        color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.10)
-                    }
+                    Problem { message: root.problem("t" + index + ".o") }
+                    Problem { message: root.problem("t" + index + ".p") }
+                    Problem { message: root.problem("t" + index) }
                 }
             }
-            Problem { message: root.err("azureDevOps.targets") }
+            Problem { message: root.problem("targets") }
             Button {
                 objectName: "addTarget"
                 label: "+ Add target"
-                enabledButton: targetsModel.count < root.maxTargets
-                onClicked: { targetsModel.append({ organization: "", project: "" }); root.rev++ }
-            }
-        }
-
-        // Kubernetes contexts
-        Card {
-            Caption { text: "KUBERNETES CONTEXTS" }
-            Row {
-                spacing: Style.space(8)
-                Rectangle {
-                    objectName: "allContextsBox"
-                    width: Style.space(16); height: Style.space(16); radius: Style.space(3)
-                    color: root.allContexts ? root.accent : "transparent"
-                    border.width: 1
-                    border.color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.5)
-                    anchors.verticalCenter: parent.verticalCenter
-                    Text { anchors.centerIn: parent; visible: root.allContexts; text: "✓"; textFormat: Text.PlainText; color: "black"; font.pixelSize: Style.font.caption }
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.allContexts = !root.allContexts; root.rev++ } }
-                }
-                Text {
-                    textFormat: Text.PlainText
-                    text: "All contexts in kubeconfig"
-                    color: root.textColor
-                    font.family: root.fontFamily
-                    font.pixelSize: Style.font.body
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-            }
-            Hint {
-                visible: !root.allContexts && root.ctxSelected.length === 0
-                text: "None selected: the current kubectl context is used."
-            }
-            Hint {
-                visible: root.service && root.service.kubeContexts.state === "loading"
-                text: "Reading your kubectl contexts…"
-            }
-            Problem {
-                message: (root.service && root.service.kubeContexts.state === "error")
-                         ? "Could not list your kubectl contexts (" + root.service.kubeContexts.error + ")" : ""
-            }
-            Column {
-                visible: !root.allContexts
-                width: parent.width
-                spacing: Style.space(2)
-                Repeater {
-                    // kubectl's contexts, plus any selected one kubectl no longer lists
-                    model: {
-                        root.rev
-                        var names = root.service ? root.service.kubeContexts.names.slice() : []
-                        for (var i = 0; i < root.ctxSelected.length; i++)
-                            if (names.indexOf(root.ctxSelected[i]) < 0) names.push(root.ctxSelected[i])
-                        return names
-                    }
-                    delegate: Row {
-                        spacing: Style.space(8)
-                        readonly property bool picked: { root.rev; return root.ctxSelected.indexOf(modelData) >= 0 }
-                        Rectangle {
-                            objectName: "contextBox"
-                            width: Style.space(16); height: Style.space(16); radius: Style.space(3)
-                            color: picked ? root.accent : "transparent"
-                            border.width: 1
-                            border.color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.5)
-                            anchors.verticalCenter: parent.verticalCenter
-                            Text { anchors.centerIn: parent; visible: picked; text: "✓"; textFormat: Text.PlainText; color: "black"; font.pixelSize: Style.font.caption }
-                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.toggleContext(modelData) }
-                        }
-                        Text {
-                            width: form.width - Style.space(60)
-                            textFormat: Text.PlainText
-                            text: modelData
-                            elide: Text.ElideMiddle
-                            color: root.contextError(modelData) === "" ? root.accent : root.bad
-                            font.family: root.fontFamily
-                            font.pixelSize: Style.font.body
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-                    }
-                }
-            }
-            Problem { message: root.err("kubernetes.contexts") }
-        }
-
-        // Kubernetes namespaces
-        Card {
-            Caption { text: "KUBERNETES NAMESPACES" }
-            NsEditor {
-                label: "Included (empty = all namespaces)"
-                model: nsModel
-                field: "kubernetes.namespaces"
-                chipColor: root.accent
-                onPendingChanged: function(t) { root.nsPending = t }
-            }
-            NsEditor {
-                label: "Excluded (always ignored)"
-                model: exModel
-                field: "kubernetes.excludeNamespaces"
-                chipColor: "#f38ba8"
-                onPendingChanged: function(t) { root.exPending = t }
+                enabledButton: targets.count < root.maxTargets
+                onClicked: root.addTarget()
             }
         }
 
@@ -754,129 +635,136 @@ Column {
         Card {
             Caption { text: "GITHUB REPOSITORIES" }
             Repeater {
-                model: reposModel
+                model: repos
                 delegate: Column {
                     width: parent.width
-                    spacing: Style.space(3)
+                    spacing: Style.space(2)
                     Row {
                         width: parent.width
-                        spacing: Style.space(4)
+                        spacing: Style.space(6)
                         Field {
                             objectName: "repoField"
-                            width: parent.width - Style.space(28)
+                            width: parent.width - Style.space(30)
+                            limit: root.repoLimit
                             placeholder: "owner/repo"
-                            limit: 140
-                            invalid: root.err("github.repos." + index) !== ""
-                            Component.onCompleted: text = model.value
-                            onEdited: { reposModel.setProperty(index, "value", text); root.rev++ }
+                            invalid: root.problem("r" + index) !== ""
+                            value: model.value
+                            onEdited: function(text) { root.setField(repos, index, "value", text) }
                         }
-                        IconButton {
-                            objectName: "removeRepo"
-                            onClicked: { reposModel.remove(index); root.rev++ }
-                        }
+                        RemoveButton { objectName: "removeRepo"; onClicked: root.removeRow(repos, index) }
                     }
-                    Problem { message: root.err("github.repos." + index) }
+                    Problem { message: root.problem("r" + index) }
                 }
             }
-            Problem { message: root.err("github.repos") }
+            Problem { message: root.problem("repos") }
             Button {
                 objectName: "addRepo"
                 label: "+ Add repository"
-                enabledButton: reposModel.count < root.maxRepos
-                onClicked: { reposModel.append({ value: "" }); root.rev++ }
+                enabledButton: repos.count < root.maxRepos
+                onClicked: root.addRepo()
+            }
+        }
+
+        // Kubernetes
+        Card {
+            Caption { text: "KUBERNETES" }
+            Label { text: "Contexts"; opacity: 0.55 }
+            Flow {
+                objectName: "contextChips"
+                width: parent.width
+                spacing: Style.space(6)
+                Repeater {
+                    // The contexts kubectl lists, then the selected ones kubectl does not list.
+                    model: {
+                        root.rev
+                        var names = (root.service && root.service.kubeContexts && root.service.kubeContexts.names) ? root.service.kubeContexts.names.slice(0, 100) : []
+                        for (var i = 0; i < root.selectedContexts.length; i++)
+                            if (names.indexOf(root.selectedContexts[i]) < 0) names.push(root.selectedContexts[i])
+                        return names
+                    }
+                    delegate: Chip {
+                        objectName: "contextChip"
+                        label: modelData
+                        on: { root.rev; return root.selectedContexts.indexOf(modelData) >= 0 }
+                        onClicked: root.toggleContext(modelData)
+                    }
+                }
+            }
+            Hint {
+                visible: root.service && root.service.kubeContexts.state === "loading"
+                text: "Reading the contexts from kubectl…"
+            }
+            Hint {
+                visible: root.service && root.service.kubeContexts.state === "error"
+                text: "kubectl did not answer: " + (root.service ? root.service.kubeContexts.error : "")
+            }
+            Problem { message: root.problem("contexts") }
+            Check {
+                objectName: "allContexts"
+                label: "Use all contexts"
+                on: root.allContexts
+                onToggled: { root.allContexts = !root.allContexts; root.touched() }
+            }
+            NamespaceList {
+                objectName: "includeList"
+                title: "Namespaces to show (empty = all)"
+                model: included
+                prefix: "i"
+                sectionKey: "include"
+                pending: root.pendingInclude
+                onPendingEdited: function(text) { root.pendingInclude = text; root.touched() }
+            }
+            NamespaceList {
+                objectName: "excludeList"
+                title: "Namespaces to hide (wins over show)"
+                model: excluded
+                prefix: "x"
+                sectionKey: "exclude"
+                pending: root.pendingExclude
+                onPendingEdited: function(text) { root.pendingExclude = text; root.touched() }
             }
         }
 
         // Development
         Card {
             Caption { text: "DEVELOPMENT" }
-            Row {
-                spacing: Style.space(8)
-                Rectangle {
-                    objectName: "mockDataBox"
-                    width: Style.space(16); height: Style.space(16); radius: Style.space(3)
-                    color: root.mockData ? root.accent : "transparent"
-                    border.width: 1
-                    border.color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.5)
-                    anchors.verticalCenter: parent.verticalCenter
-                    Text { anchors.centerIn: parent; visible: root.mockData; text: "\u2713"; textFormat: Text.PlainText; color: "black"; font.pixelSize: Style.font.caption }
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.mockData = !root.mockData; root.rev++ } }
-                }
-                Text {
-                    textFormat: Text.PlainText
-                    text: "Use mock data (demo data)"
-                    color: root.textColor
-                    font.family: root.fontFamily
-                    font.pixelSize: Style.font.body
-                    anchors.verticalCenter: parent.verticalCenter
-                }
+            Check {
+                objectName: "mockData"
+                label: "Use mock data"
+                on: root.mockData
+                onToggled: { root.mockData = !root.mockData; root.touched() }
             }
-            Hint { text: "development.mockData: the three providers show sample data from the mock/ files and never call az, kubectl or gh. Turn it off to see your real services." }
         }
 
-        // Bottom bar
-        Card {
-            Row {
-                width: parent.width
-                spacing: Style.space(8)
-                Text {
-                    objectName: "editorStatus"
-                    width: parent.width - discardBtn.width - reviewBtn.width - Style.space(16)
-                    anchors.verticalCenter: parent.verticalCenter
-                    wrapMode: Text.WordWrap
-                    textFormat: Text.PlainText
-                    text: !root.dirty ? "No changes yet"
-                          : (root.changedGroups === 1 ? "1 section changed" : root.changedGroups + " sections changed")
-                            + (root.errorCount > 0 ? " · " + (root.errorCount === 1 ? "1 field needs attention" : root.errorCount + " fields need attention") : "")
-                    color: root.errorCount > 0 ? root.bad : root.textColor
-                    opacity: root.dirty ? 0.85 : 0.5
-                    font.family: root.fontFamily
-                    font.pixelSize: Style.font.caption
-                }
-                Button { id: discardBtn; objectName: "discardEdits"; label: root.dirty ? "Discard" : "Close"; onClicked: root.discard() }
-                Button {
-                    id: reviewBtn
-                    objectName: "reviewSave"
-                    label: "Review & save"
-                    primary: true
-                    enabledButton: root.dirty && root.errorCount === 0
-                    onClicked: root.review()
-                }
+        Label {
+            objectName: "formStatus"
+            opacity: 0.55
+            text: root.problemCount > 0 ? "Fix the marked values to continue."
+                : root.dirty ? "Changes not saved yet."
+                : "No changes yet."
+        }
+        Row {
+            spacing: Style.space(8)
+            Button { objectName: "cancel"; label: "Cancel"; onClicked: root.cancel() }
+            Button {
+                objectName: "reviewSave"
+                label: "Review & save"
+                primary: true
+                enabledButton: root.dirty && root.problemCount === 0
+                onClicked: root.review()
             }
         }
     }
 
-    // ── Settings that cannot be edited here ──────────────────────────────────
-    Card {
-        objectName: "loadProblemCard"
-        visible: root.loadProblem !== ""
-        Caption { text: "CANNOT EDIT HERE" }
-        Text {
-            width: parent.width
-            wrapMode: Text.WordWrap
-            textFormat: Text.PlainText
-            color: root.bad
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.body
-            text: "\u201c" + root.loadProblem + "\u201d in config.json has more entries, longer values or values of a different kind than this editor handles. Nothing was loaded, so nothing can be cut or lost. Edit config.json by hand (the path is on the Configuration tab)."
-        }
-        Button { objectName: "closeProblem"; label: "Close"; onClicked: root.closed() }
-    }
-
-    // ── Review / result ──────────────────────────────────────────────────────
+    // ── Review ───────────────────────────────────────────────────────────────
     Card {
         objectName: "reviewCard"
         visible: root.inReview && root.loadProblem === ""
 
         Caption { text: "REVIEW CHANGES" }
-
-        Text {
+        Label {
             objectName: "reviewStatus"
-            width: parent.width
-            wrapMode: Text.WordWrap
-            textFormat: Text.PlainText
             color: root.editState === "error" ? root.bad : root.textColor
-            font.family: root.fontFamily
             font.pixelSize: Style.font.body
             text: root.editState === "previewing" ? "Checking the values…"
                 : root.editState === "nochange" ? "Nothing would change."
@@ -885,7 +773,6 @@ Column {
                 : root.editState === "error" ? "Could not continue: " + (root.service ? root.service.editError : "")
                 : "These lines of config.json will change. The previous content is kept as config.json.bak."
         }
-
         Column {
             visible: root.editState === "review" || root.editState === "saving"
             width: parent.width
@@ -912,15 +799,8 @@ Column {
                 }
             }
         }
-        Hint {
-            visible: root.service && root.service.editPreview.truncated && root.editState === "review"
-            text: "Only the first lines are shown here."
-        }
-        Hint {
-            visible: root.service && root.service.editPreview.reformat && root.editState === "review"
-            text: "The file will also be re-formatted (2-space JSON); your other settings are kept as they are."
-        }
-
+        Hint { visible: root.service && root.service.editPreview.truncated && root.editState === "review"; text: "Only the first lines are shown here." }
+        Hint { visible: root.service && root.service.editPreview.reformat && root.editState === "review"; text: "The file will also be re-formatted (2-space JSON); your other settings are kept as they are." }
         Row {
             spacing: Style.space(8)
             Button {
