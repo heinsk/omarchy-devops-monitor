@@ -132,4 +132,41 @@ with concurrent.futures.ThreadPoolExecutor(8) as ex:
 check("8 simultaneous first runs all succeed with the same content", all(r[0] == 0 and r[1] == '{"providers": {"github": true}}\n' for r in results), [r[2] for r in results if r[0]])
 check("...and leave one file, no leftovers", sorted(p.name for p in sb.dir.iterdir()) == ["config.json"], [p.name for p in sb.dir.iterdir()])
 sb.cleanup()
+# ── a writer that never lets go must not hang the next caller ────────────────
+import fcntl, time
+sb = Sandbox()
+store = sb.plugin / "scripts" / "config_store.py"
+store.write_text(store.read_text().replace("LOCK_TIMEOUT     = 5.0", "LOCK_TIMEOUT     = 0.5"))
+check("(test setup) the shortened lock timeout was applied in the sandbox copy", "LOCK_TIMEOUT     = 0.5" in store.read_text())
+sb.file_text = '{"providers": {"github": true}}\n'
+sb.legacy.write_text(sb.file_text)
+sb.run("read_config.py")                                     # first run: creates the file
+holder = subprocess.Popen([sys.executable, "-c", (
+    "import fcntl, os, sys, time\n"
+    "fd = os.open(sys.argv[1], os.O_RDONLY | os.O_DIRECTORY)\n"
+    "fcntl.flock(fd, fcntl.LOCK_EX)\n"
+    "print('locked', flush=True)\n"
+    "time.sleep(20)\n"), str(sb.dir)], stdout=subprocess.PIPE, text=True)
+try:
+    check("(test setup) another process holds the folder lock", holder.stdout.readline().strip() == "locked")
+    t0 = time.monotonic()
+    rc, out, err = sb.run("read_config.py")
+    check("reading an existing config needs no lock: it works while another writer holds it",
+          rc == 0 and json.loads(out) == {"providers": {"github": True}} and time.monotonic() - t0 < 3, (rc, err))
+    t0 = time.monotonic()
+    rc, out, err = sb.run("config_edit.py", "apply", '{"github": {"repos": ["a/b"]}}')
+    took = time.monotonic() - t0
+    check("a write gives up with a clear 'busy' message instead of hanging", rc != 0 and "busy" in out, (out, err))
+    check("... after about the lock timeout (well under 5 s)", took < 4, took)
+    check("... and writes nothing", json.loads(sb.file.read_text()) == {"providers": {"github": True}}, sb.file.read_text())
+    rc, out, err = sb.run("write_config.py", "kubernetes", "true")
+    check("a provider toggle also gives up with 'busy'", rc != 0 and "busy" in (out + err), (out, err))
+    sb.file.unlink()
+    rc, out, err = sb.run("read_config.py")
+    check("a first run (file missing) also gives up with 'busy' instead of hanging", rc != 0 and "busy" in err, (out, err))
+finally:
+    holder.kill(); holder.wait()
+rc, out, err = sb.run("config_edit.py", "apply", '{"github": {"repos": ["a/b"]}}')
+check("once the other writer is gone, writing works again", rc == 0, (out, err))
+sb.cleanup()
 finish()

@@ -189,6 +189,8 @@ Restart the plugin: every card starts open again (the state is not saved).
 7. Make `config.json` a symlink to another file and try to save: the panel must refuse with a message and leave both files alone.
 8. Migration: with no file in `~/.config/io.github.heinsk.devops-monitor/`, put a `config.json` in the plugin folder and restart the shell; the new file is an exact copy and the old one is untouched. Edits to the old one are then ignored.
 9. **Open config.json in terminal** opens the new path (shown under the link).
+10. Paste (needs `wl-paste`): copy a short text, click a box and press Ctrl+V, Shift+Insert, or middle-click for the selection; it is inserted (over a selection, it replaces it). Copy something longer than the box allows: the box stays unchanged and says "Too long to paste". Copy nothing / an image: "Nothing to paste". Typing never needs `wl-paste`.
+11. Oversized config: make a `config.json` with 25 `repos` entries; **Edit settings** must say "cannot edit here" and show no form (edit the file by hand, then reopen).
 
 ## 5. Pre-commit checklist
 

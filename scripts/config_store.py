@@ -37,6 +37,7 @@ import json
 import os
 import secrets
 import stat
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -44,6 +45,7 @@ PLUGIN_ID        = "io.github.heinsk.devops-monitor"
 FILE_NAME        = "config.json"
 BACKUP_NAME      = "config.json.bak"
 MAX_CONFIG_BYTES = 256 * 1024  # 256 KB
+LOCK_TIMEOUT     = 5.0         # seconds to wait for another writer before giving up
 
 # The config.json that shipped inside the plugin folder (the old location).
 LEGACY_PATH = Path(__file__).parent.parent / "config.json"
@@ -216,13 +218,34 @@ def _exists(dfd: int) -> bool:
         return True                     # let the read report the real problem
 
 
+def _lock(dfd: int) -> None:
+    """Take the folder's exclusive lock, waiting at most LOCK_TIMEOUT seconds.
+
+    A writer that never lets go (a hung process, a stalled disk) must not be able
+    to hang whoever asks next: the panel calls these scripts while it is drawing.
+    """
+    deadline = time.monotonic() + LOCK_TIMEOUT
+    while True:
+        try:
+            fcntl.flock(dfd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                raise ConfigError("config.json is busy (another change is in progress); try again")
+            time.sleep(0.05)
+        except OSError as exc:
+            raise ConfigError(f"could not lock the config folder ({exc.strerror or 'error'})")
+
+
 # ── Public API ────────────────────────────────────────────────────────────────
 
 def ensure_config() -> bool:
     """Make sure the config file exists (the one-time migration). True if it was created now."""
     dfd = _open_dir(create=True)
     try:
-        fcntl.flock(dfd, fcntl.LOCK_EX)
+        if _exists(dfd):
+            return False                # the usual case: nothing to do, no lock needed
+        _lock(dfd)
         if _exists(dfd):
             return False
         data = _read_legacy()
@@ -253,7 +276,7 @@ def update(transform: Callable[[bytes], bytes | None], backup: bool = False) -> 
     ensure_config()
     dfd = _open_dir(create=False)
     try:
-        fcntl.flock(dfd, fcntl.LOCK_EX)
+        _lock(dfd)
         try:
             lst = os.lstat(FILE_NAME, dir_fd=dfd)
         except FileNotFoundError:
