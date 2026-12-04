@@ -5,10 +5,14 @@ import qs.Commons
 // contexts and namespaces, and development.mockData.
 //
 // Security rules this file keeps (each one has a test in the repository's checks):
-//   * It starts no process and reads no clipboard. All work goes through
-//     Service.qml (preview / apply), which runs the validated backend scripts.
-//   * Pasting is switched off (Ctrl+V, Shift+Insert, middle click): Qt's paste reads
-//     the whole clipboard before a box can apply its length limit. Values are typed.
+//   * It starts no process itself and never reads the clipboard itself. Saving goes
+//     through Service.qml (preview / apply), which runs the validated backend scripts;
+//     pasting goes through PasteReader.qml, the only place that starts a process.
+//   * Qt's own paste is switched off (Ctrl+V, Shift+Insert, middle click): it reads the
+//     whole clipboard before a box can apply its length limit. Those gestures paste
+//     through PasteReader instead: scripts/clipboard_read.py reads one plain line with a
+//     limit in bytes and in time, kills everything it started, and refuses what does not
+//     fit instead of cutting it.
 //   * Everything is bounded: every box has a maximum length, every list a maximum
 //     number of rows, and a saved config that does not fit is not loaded at all.
 //   * Every text drawn here is plain text (never rich text), whatever its origin.
@@ -57,6 +61,28 @@ Column {
     readonly property string editState: service ? service.editState : "idle"
     readonly property bool inReview: editState === "review" || editState === "nochange" || editState === "saving"
                                      || editState === "saved" || editState === "error" || editState === "previewing"
+
+    // ── Paste ────────────────────────────────────────────────────────────────
+    PasteReader {
+        id: pasteReader
+        pluginDir: root.service ? String(root.service._pluginDir || "") : ""
+        onFinished: function(request, code, text) { root._pasteDone(request, code, text) }
+    }
+    property int pasteRequest: 0
+    property Item pasteTarget: null         // the box that asked; becomes null if it is removed meanwhile
+    function requestPaste(field, primary) {
+        if (pasteReader.busy) return
+        var request = pasteReader.start(field.limit, primary)
+        if (request === 0) { field.notify("Could not paste"); return }
+        pasteRequest = request
+        pasteTarget = field
+    }
+    function _pasteDone(request, code, text) {
+        if (request !== pasteRequest) return
+        var field = pasteTarget
+        pasteTarget = null
+        if (field) field.pasteResult(code, text)
+    }
 
     // ── Load ─────────────────────────────────────────────────────────────────
     // A hand-edited file with more entries than the providers accept, values longer
@@ -380,7 +406,21 @@ Column {
         signal accepted(string text)
         property alias input: input
 
-        function noPaste() { field.notice = "Paste is off: type it"; noticeTimer.restart() }
+        function notify(message) { field.notice = message; noticeTimer.restart() }
+        // The answer of the paste reader for this box.
+        function pasteResult(code, text) {
+            if (code !== 0) {
+                notify(code === 2 ? "Too long to paste" : code === 3 ? "Nothing to paste"
+                     : code === 4 ? "Paste is not available" : code === 6 ? "Paste one plain line" : "Could not paste")
+                return
+            }
+            if (text === "") { notify("Nothing to paste"); return }
+            var start = input.selectionStart, end = input.selectionEnd
+            if (input.text.length - (end - start) + text.length > field.limit) { notify("Too long to paste"); return }
+            if (end > start) input.remove(start, end)
+            input.insert(start, text)
+            field.edited(input.text)
+        }
         Timer { id: noticeTimer; interval: 2500; onTriggered: field.notice = "" }
 
         height: Style.space(26)
@@ -405,17 +445,17 @@ Column {
             text: field.value
             onTextEdited: field.edited(text)
             onAccepted: field.accepted(text)
-            // Ctrl+V and Shift+Insert: never let Qt read the clipboard.
+            // Ctrl+V and Shift+Insert: never let Qt read the clipboard; use the bounded reader.
             Keys.onPressed: function(event) {
-                if (event.matches(StandardKey.Paste)) { event.accepted = true; field.noPaste() }
+                if (event.matches(StandardKey.Paste)) { event.accepted = true; root.requestPaste(field, false) }
             }
         }
-        // The middle click would paste the primary selection: take it over.
+        // The middle click would paste the primary selection natively: take it over.
         MouseArea {
             objectName: "middleClick"
             anchors.fill: parent
             acceptedButtons: Qt.MiddleButton
-            onClicked: { input.forceActiveFocus(); field.noPaste() }
+            onClicked: { input.forceActiveFocus(); root.requestPaste(field, true) }
         }
         Text {
             objectName: "noPasteMessage"

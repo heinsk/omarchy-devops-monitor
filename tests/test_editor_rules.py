@@ -26,11 +26,25 @@ def blocks(kind):
     return out
 
 
-# 1. It starts nothing and reads no clipboard.
+READER = (REPO / "PasteReader.qml").read_text()
+READER_CODE = "\n".join(re.sub(r"//.*", "", line) for line in READER.splitlines())
+
+# 1. The editor starts nothing and reads no clipboard itself; only PasteReader starts a process.
 check("imports only QtQuick and qs.Commons", re.findall(r"^import (.+)$", CODE, re.M) == ["QtQuick", "qs.Commons"], re.findall(r"^import (.+)$", CODE, re.M))
-for word in ("Process", "Quickshell", "StdioCollector", "execDetached", "clipboard", "Clipboard", "wl-paste", "wl-copy", "XMLHttpRequest", "Qt.openUrlExternally", "Qt.createQmlObject", "eval("):
+for word in ("Process", "Quickshell", "StdioCollector", "execDetached", "clipboard", "Clipboard", "wl-paste", "wl-copy", "/usr/bin", "XMLHttpRequest", "Qt.openUrlExternally", "Qt.createQmlObject", "eval("):
     check("no %r in the editor" % word, word not in CODE)
-check("no paste() call and no native paste", not re.search(r"\.paste\(|\bpaste\(", CODE))
+check("no paste() call (Qt's native paste is never used)", not re.search(r"\.paste\(|\bpaste\(", CODE))
+check("exactly one PasteReader, and it is the only thing that starts a process", len(re.findall(r"\bPasteReader \{", CODE)) == 1)
+
+# 1b. PasteReader: one process, an argument array, no shell, a time limit.
+check("PasteReader imports only QtQuick and Quickshell.Io", re.findall(r"^import (.+)$", READER_CODE, re.M) == ["QtQuick", "Quickshell.Io"])
+check("PasteReader has exactly one Process", len(re.findall(r"\bProcess \{", READER_CODE)) == 1)
+check("its command is python3 + scripts/clipboard_read.py + the limit (+ --primary)", '["/usr/bin/python3", pluginDir + "/scripts/clipboard_read.py", String(Math.floor(limit))]' in READER_CODE and 'cmd.push("--primary")' in READER_CODE)
+for word in ("sh -c", "bash", "/bin/sh", "execDetached", "Quickshell.exec", "environment", "workingDirectory"):
+    check("PasteReader never uses %r" % word, word not in READER_CODE)
+check("PasteReader has a watchdog that stops the process", "interval: 4000" in READER_CODE and "proc.running = false" in READER_CODE)
+check("PasteReader runs one read at a time and checks the limit", "if (proc.running) return 0" in READER_CODE and "limit < 1 || limit > 200" in READER_CODE)
+check("PasteReader passes on at most 800 characters of output", "text.length <= 800" in READER_CODE)
 
 # 2. Every text drawn is plain text.
 for fmt in ("RichText", "StyledText", "AutoText", "MarkdownText"):
