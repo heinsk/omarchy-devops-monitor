@@ -170,12 +170,12 @@ On the **Configuration** tab, **Edit settings** lets you change, without opening
 
 - the **Azure DevOps targets** (organization URL + project),
 - the **GitHub repositories** (`owner/repo`),
-- the **Kubernetes contexts** (the ones `kubectl` lists are shown as a hint; or tick *Use all contexts*) and the **included / excluded namespaces**,
+- the **Kubernetes contexts** (click the ones `kubectl` lists, or tick *Use all contexts*) and the **included / excluded namespaces** (type one and press Enter),
 - **Use mock data** (`development.mockData`; the Configuration tab always shows whether it is On or Off in its **Development** card): the providers show the sample data of the `mock/` folder and never call `az`, `kubectl` or `gh`. Useful to try the panel; turn it off to see your real services.
 
 How it works:
 
-- The form is one box per list. Values are separated by a space (Azure DevOps targets are written `organization|project` and separated by `;`). Paste is off: values are typed.
+- One row per item: **+ Add** adds a row and **×** removes it. Paste is off: values are typed.
 - You edit a **draft**. The form checks the shape of what you typed; **Review & save** sends the draft to the same checks the providers use, so a saved value is never rejected later, and the problem is shown under the box.
 - **Review & save** shows the exact lines of `config.json` that will change. Nothing is written until you press **Save**, and then the file is written **once**. The previous content is kept as `config.json.bak`.
 - Everything else in `config.json` (refresh intervals, notifications, `development`, your own keys) is kept as it is. The file is re-saved with standard formatting (2-space JSON).

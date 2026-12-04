@@ -180,9 +180,9 @@ Restart the plugin: every card starts open again (the state is not saved).
 
 ### Test editing the settings
 
-1. Configuration tab → **Edit settings**. The values you had appear in the boxes. Type `not a repo` in the GitHub box: **Review & save** reports the problem under the box (after the backend check) and nothing is written. Fix it.
+1. Configuration tab → **Edit settings**. The values you had appear as rows. Type `not a repo` in a repository: the row turns red and **Review & save** is disabled. Fix it.
 2. Tick **Use mock data** under Development: it counts as one more changed section; after saving, the panel shows the sample data and the mock warning. Untick and save to return to your real services.
-3. Add a namespace by typing it in the namespaces box (values are separated by a space). Write an Azure target as `https://dev.azure.com/my-org|My Project` (several: separate with `;`).
+3. Add a namespace: type it in the add box and press Enter (a chip appears). Text left in the add box blocks saving.
 4. **Review & save** shows the lines that change; **Back** returns to the form with your draft. Press **Save**: the panel refreshes and `config.json.bak` holds the previous content.
 5. Check the file: `cat ~/.config/io.github.heinsk.devops-monitor/config.json` and that keys you did not touch (`refresh`, `notifications`) are unchanged.
 6. Reload check (not verified yet on a real Omarchy): save once and watch `/run/user/$UID/quickshell/by-pid/<PID>/log.log`; a "reloading" line after saving means the config folder is watched too.
