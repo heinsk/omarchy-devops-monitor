@@ -151,6 +151,7 @@
 
 - The "what to do next" card shown when a provider cannot work: a missing CLI (amber), a failed read (red) or nothing configured yet (blue). It also replaces the plain warning of a cluster whose API server does not answer
 - Driven by the optional `notice` object that the provider scripts send next to the error (built by `scripts/provider_notice.py`, fixed text only); without one it shows the plain error line, so a new provider needs no extra markup
+- The settings editor never uses the text box's native paste (Ctrl+V, Shift+Insert, middle click), because Qt reads the whole clipboard before applying the length limit. `ConfigEditor.qml` intercepts those and runs `scripts/paste_text.py` (`/usr/bin/wl-paste`, argument array, 2 s total timeout, byte cap of `limit*4+8`, process killed at the cap, control characters collapsed, over-limit text refused). `config_store.py` waits at most 5 s for its lock and then reports "busy". A config.json that is outside the editor's limits is not loaded into the form (the editor says "cannot edit here") instead of being truncated.
 - Commands are only displayed and copied to the clipboard (`wl-copy`, argument array, no shell); nothing in the panel runs them. All text is plain and bounded again in QML
 - Provider-script test doubles and the Python tests live in `tests/` (see `docs/testing.md`)
 

@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell.Io
 import qs.Commons
 
 // Editor for the settings the panel is allowed to change (v0.3.8):
@@ -9,6 +10,12 @@ import qs.Commons
 // Service.previewConfigEdit) checks every value again and returns the lines that
 // would change, and only "Save" writes -- once. The checks in this file are early
 // hints that mirror the backend rules; the backend is the authority.
+//
+// Pasting: the text boxes live inside the shell that draws the bar, and Qt's own
+// paste reads the WHOLE clipboard before a box can apply its length limit. So the
+// native paste (Ctrl+V, Shift+Insert, middle click) is switched off and replaced by
+// scripts/paste_text.py, which reads the clipboard with a byte cap and a time limit
+// (see that file) and refuses text that does not fit instead of cutting it.
 Column {
     id: root
     objectName: "configEditor"
@@ -39,9 +46,39 @@ Column {
     property string nsPending: ""       // text typed in the "add" boxes but not added yet
     property string exPending: ""
     property int rev: 0                 // bumped on every edit so the bindings below refresh
+    property string loadProblem: ""     // why the saved settings cannot be edited here ("" = fine)
     property string original: ""        // collect() as JSON right after loading
 
     function _arr(v) { return (v && typeof v.length === "number") ? v : [] }
+
+    // The editor shows every saved value in its own box. A hand-edited file with far
+    // more entries than the providers accept, with values longer than a box takes, or
+    // with entries of an unexpected shape could neither be drawn cheaply nor saved
+    // without silently cutting or dropping something. In that case nothing is loaded
+    // and the person is told to edit the file by hand.
+    function _checkConfig(cfg) {
+        var text = function(v, max) { return typeof v === "string" && v.length <= max }
+        var list = function(v, max, itemOk) {
+            if (v === undefined || v === null) return true
+            if (!v || typeof v.length !== "number" || typeof v === "string" || v.length > max) return false
+            for (var i = 0; i < v.length; i++) if (!itemOk(v[i])) return false
+            return true
+        }
+        var targetOk = function(t) {
+            if (!t || typeof t !== "object" || typeof t.length === "number") return false
+            for (var key in t) if (key !== "organization" && key !== "project") return false
+            return text(t.organization, 200) && text(t.project, 64)
+        }
+        var az = cfg.azureDevOps, gh = cfg.github, k = cfg.kubernetes
+        if (az && typeof az === "object" && !list(az.targets, maxTargets, targetOk)) return "azureDevOps.targets"
+        if (gh && typeof gh === "object" && !list(gh.repos, maxRepos, function(v) { return text(v, 140) })) return "github.repos"
+        if (k && typeof k === "object") {
+            if (!list(k.contexts, maxContexts, function(v) { return text(v, 253) })) return "kubernetes.contexts"
+            if (!list(k.namespaces, maxNamespaces, function(v) { return text(v, 63) })) return "kubernetes.namespaces"
+            if (!list(k.excludeNamespaces, maxNamespaces, function(v) { return text(v, 63) })) return "kubernetes.excludeNamespaces"
+        }
+        return ""
+    }
 
     function load() {
         // A result left over from an earlier session of the editor (for example
@@ -49,6 +86,9 @@ Column {
         if (service && service.editState !== "saving" && service.editState !== "previewing") service.resetConfigEdit()
         var cfg = (service && service._config) ? service._config : {}
         targetsModel.clear(); reposModel.clear(); nsModel.clear(); exModel.clear()
+        ctxSelected = []; allContexts = false; mockData = false
+        loadProblem = _checkConfig(cfg)
+        if (loadProblem !== "") { original = ""; rev++; return }
         var t = _arr(cfg.azureDevOps ? cfg.azureDevOps.targets : null)
         for (var i = 0; i < t.length; i++)
             if (t[i] && typeof t[i] === "object")
@@ -230,6 +270,7 @@ Column {
 
     // ── Pieces ───────────────────────────────────────────────────────────────
     component Caption: Text {
+        textFormat: Text.PlainText
         color: root.textColor
         font.family: root.fontFamily
         font.pixelSize: Style.font.caption
@@ -238,6 +279,7 @@ Column {
     }
 
     component Hint: Text {
+        textFormat: Text.PlainText
         width: parent ? parent.width : 0
         wrapMode: Text.WordWrap
         color: root.textColor
@@ -268,6 +310,54 @@ Column {
         signal edited()
         signal accepted()
         property alias input: input
+        property string pasteMessage: ""
+
+        // Bounded paste (see the note at the top of this file).
+        function paste(primary) {
+            if (pasteProc.running) return
+            if (!root.service || !root.service._pluginDir) { field.showPaste("Cannot paste here"); return }
+            field.pasteMessage = ""
+            pasteProc._out = ""
+            var cmd = ["/usr/bin/python3", root.service._pluginDir + "/scripts/paste_text.py", String(field.limit)]
+            if (primary) cmd.push("--primary")
+            pasteProc.command = cmd
+            pasteProc.running = true
+            pasteWatchdog.restart()
+        }
+        function showPaste(message) {
+            field.pasteMessage = message
+            pasteMessageTimer.restart()
+        }
+        function insertPasted(txt) {
+            var s = input.selectionStart, e = input.selectionEnd
+            if (input.text.length - (e - s) + txt.length > field.limit) { field.showPaste("Too long to paste"); return }
+            if (e > s) input.remove(s, e)
+            input.insert(input.cursorPosition, txt)
+            field.edited()
+        }
+
+        Process {
+            id: pasteProc
+            property string _out: ""
+            running: false
+            stdout: StdioCollector {
+                waitForEnd: true
+                onStreamFinished: pasteProc._out = text
+            }
+            onExited: function(exitCode) {
+                pasteWatchdog.stop()
+                var txt = String(pasteProc._out || "")
+                if (exitCode === 0 && txt.length > 0 && txt.length <= field.limit) field.insertPasted(txt)
+                else field.showPaste((exitCode === 2 || (exitCode === 0 && txt.length > field.limit)) ? "Too long to paste"
+                                   : exitCode === 3 ? "Nothing to paste"
+                                   : exitCode === 4 ? "wl-paste is not installed"
+                                   : "Could not paste")
+            }
+        }
+        // The script gives up by itself after 2 s; this only covers a script that does not start.
+        Timer { id: pasteWatchdog; interval: 4000; repeat: false; onTriggered: { if (pasteProc.running) pasteProc.running = false } }
+        Timer { id: pasteMessageTimer; interval: 2500; repeat: false; onTriggered: field.pasteMessage = "" }
+
         height: Style.space(26)
         radius: Style.space(4)
         color: Qt.rgba(root.textColor.r, root.textColor.g, root.textColor.b, 0.06)
@@ -289,6 +379,32 @@ Column {
             selectByMouse: true
             onTextEdited: field.edited()
             onAccepted: field.accepted()
+            // Ctrl+V and Shift+Insert: never let Qt read the clipboard itself.
+            Keys.onPressed: function(event) {
+                if (event.matches(StandardKey.Paste)) {
+                    event.accepted = true
+                    field.paste(false)
+                }
+            }
+        }
+        // Middle click would paste the primary selection natively: take it over.
+        MouseArea {
+            objectName: "middlePaste"
+            anchors.fill: parent
+            acceptedButtons: Qt.MiddleButton
+            onClicked: function(mouse) { input.forceActiveFocus(); field.paste(true) }
+        }
+        Text {
+            objectName: "pasteMessage"
+            visible: field.pasteMessage !== ""
+            anchors.right: parent.right
+            anchors.rightMargin: Style.space(6)
+            anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
+            text: field.pasteMessage
+            color: root.bad
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
         }
         Text {
             visible: input.text === "" && !input.activeFocus
@@ -389,6 +505,7 @@ Column {
         spacing: Style.space(4)
 
         Text {
+            textFormat: Text.PlainText
             text: ns.label
             color: root.textColor
             opacity: 0.55
@@ -454,9 +571,10 @@ Column {
         id: form
         width: parent.width
         spacing: Style.space(12)
-        visible: !root.inReview
+        visible: !root.inReview && root.loadProblem === ""
 
         Text {
+            textFormat: Text.PlainText
             objectName: "editorIntro"
             width: parent.width
             wrapMode: Text.WordWrap
@@ -468,6 +586,7 @@ Column {
         }
 
         Text {
+            textFormat: Text.PlainText
             objectName: "editorBackendError"
             visible: root.editState === "invalid"
             width: parent.width
@@ -550,6 +669,7 @@ Column {
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.allContexts = !root.allContexts; root.rev++ } }
                 }
                 Text {
+                    textFormat: Text.PlainText
                     text: "All contexts in kubeconfig"
                     color: root.textColor
                     font.family: root.fontFamily
@@ -683,6 +803,7 @@ Column {
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.mockData = !root.mockData; root.rev++ } }
                 }
                 Text {
+                    textFormat: Text.PlainText
                     text: "Use mock data (demo data)"
                     color: root.textColor
                     font.family: root.fontFamily
@@ -725,10 +846,27 @@ Column {
         }
     }
 
+    // ── Settings that cannot be edited here ──────────────────────────────────
+    Card {
+        objectName: "loadProblemCard"
+        visible: root.loadProblem !== ""
+        Caption { text: "CANNOT EDIT HERE" }
+        Text {
+            width: parent.width
+            wrapMode: Text.WordWrap
+            textFormat: Text.PlainText
+            color: root.bad
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.body
+            text: "\u201c" + root.loadProblem + "\u201d in config.json has more entries, longer values or values of a different kind than this editor handles. Nothing was loaded, so nothing can be cut or lost. Edit config.json by hand (the path is on the Configuration tab)."
+        }
+        Button { objectName: "closeProblem"; label: "Close"; onClicked: root.closed() }
+    }
+
     // ── Review / result ──────────────────────────────────────────────────────
     Card {
         objectName: "reviewCard"
-        visible: root.inReview
+        visible: root.inReview && root.loadProblem === ""
 
         Caption { text: "REVIEW CHANGES" }
 
