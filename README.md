@@ -170,12 +170,13 @@ On the **Configuration** tab, **Edit settings** lets you change, without opening
 
 - the **Azure DevOps targets** (organization URL + project),
 - the **GitHub repositories** (`owner/repo`),
-- the **Kubernetes contexts** (choose from the ones `kubectl` lists, or *All contexts*) and the **included / excluded namespaces**,
+- the **Kubernetes contexts** (the ones `kubectl` lists are shown as a hint; or tick *Use all contexts*) and the **included / excluded namespaces**,
 - **Use mock data** (`development.mockData`; the Configuration tab always shows whether it is On or Off in its **Development** card): the providers show the sample data of the `mock/` folder and never call `az`, `kubectl` or `gh`. Useful to try the panel; turn it off to see your real services.
 
 How it works:
 
-- You edit a **draft**. Each value is checked as you type (the same rules the providers use, so a saved value is never rejected later) and the problem is shown under the field.
+- The form is one box per list. Values are separated by a space (Azure DevOps targets are written `organization|project` and separated by `;`). Paste is off: values are typed.
+- You edit a **draft**. The form checks the shape of what you typed; **Review & save** sends the draft to the same checks the providers use, so a saved value is never rejected later, and the problem is shown under the box.
 - **Review & save** shows the exact lines of `config.json` that will change. Nothing is written until you press **Save**, and then the file is written **once**. The previous content is kept as `config.json.bak`.
 - Everything else in `config.json` (refresh intervals, notifications, `development`, your own keys) is kept as it is. The file is re-saved with standard formatting (2-space JSON).
 - The panel refuses to write (and says why) when `config.json` is a symlink, is not valid JSON, is larger than 256 KB or is not a regular file; edit it by hand in that case.
@@ -275,7 +276,7 @@ Uses the official GitHub CLI (`gh`) that you already have logged in; no token is
 ### Optional tools
 
 - `notify-send` (package `libnotify`) — desktop alerts. Without it the alerts are disabled and the Configuration tab says so.
-- `wl-copy` and `wl-paste` (package `wl-clipboard`) — `wl-copy` for the Copy buttons (setup notices, the Copy URL icon and the error messages; without it the button shows "No wl-copy"), `wl-paste` for pasting into the settings editor (without it a paste shows "wl-paste is not installed"; typing still works).
+- `wl-copy` (package `wl-clipboard`) — the Copy buttons (setup notices, the Copy URL icon and the error messages). Without it the button shows "No wl-copy".
 
 ---
 
@@ -328,7 +329,7 @@ They cover the three provider scripts with test doubles for `az`, `kubectl` and 
 - All subprocess output is treated as untrusted input.
 - Cluster data is read in bounded pieces: Kubernetes lists are fetched page by page (`kubectl get --raw`, 50 objects per request), each page is size-capped, every object is reduced to a few short fields as soon as it arrives, and the `kubectl` process runs with a 1 GiB memory limit. A cluster with huge annotations cannot make the plugin (or `kubectl`) exhaust memory.
 - Links are opened in the browser only after two checks (the script and the panel): HTTPS, a real Azure DevOps host or `github.com`, no user information (`https://dev.azure.com:443@evil.com/` is refused), no spaces or control characters. Names and messages from the services are reduced to printable text (no control, zero-width or bidirectional-override characters) before they are shown or sent in a notification.
-- Desktop alerts are opt-in (`notifications.enabled`), are sent with `notify-send` as an argument array (no shell) and their text is cleaned first. Silences are the only thing the plugin stores outside its config: a small private file (`state.json`, mode 0600, in a 0700 folder) in `$XDG_STATE_HOME`; it holds provider names and times only. Pasting into the settings editor is bounded: the editor does not use the native paste of the text box (which reads the whole clipboard first); it runs `scripts/paste_text.py`, which reads at most a few bytes more than the box allows, for at most 2 seconds, and refuses text that is too long instead of cutting it. Copy buttons (setup commands, run links, error messages) put text on the clipboard with `wl-copy` and nothing in the panel runs the copied text; a link is copied only if it passes the same check as the Open link icon. Job details are read on demand with GET-only requests (`scripts/job_detail.py`).
+- Desktop alerts are opt-in (`notifications.enabled`), are sent with `notify-send` as an argument array (no shell) and their text is cleaned first. Silences are the only thing the plugin stores outside its config: a small private file (`state.json`, mode 0600, in a 0700 folder) in `$XDG_STATE_HOME`; it holds provider names and times only. Pasting is switched off in the settings editor (Qt would read the whole clipboard before a box could apply its limit), so the editor never reads the clipboard and starts no process of its own. Copy buttons (setup commands, run links, error messages) put text on the clipboard with `wl-copy` and nothing in the panel runs the copied text; a link is copied only if it passes the same check as the Open link icon. Job details are read on demand with GET-only requests (`scripts/job_detail.py`).
 - Scripts run with your user permissions — review the code before installing.
 
 ---

@@ -127,10 +127,11 @@
 
 ### `ConfigEditor.qml`
 
-- Shown by the Configuration tab (a `Loader` in `Panel.qml`) after **Edit settings**; it replaces the four read-only cards while open
-- Works on a draft kept in `ListModel`s (one per list) so typing never rebuilds a text box. `errors` holds the early checks (same rules as the backend) plus the backend's last answer; the next edit clears that answer
-- **Review & save** calls `Service.previewConfigEdit(draft)`; `scripts/config_edit.py preview` validates and returns the diff, writing nothing. **Save** calls `applyConfigEdit()`: validated again, `config.json.bak` kept, one atomic write. Nothing is written while typing
-- Namespaces are chips plus an add box; text typed but not added blocks saving ("Press Enter to add it")
+- Shown by the Configuration tab (a `Loader` in `Panel.qml`) after **Edit settings**; it replaces the four read-only cards while open. It is unloaded when the panel closes
+- A fixed form: one single-line box per list (Azure DevOps targets `organization|project ; ...`, GitHub repositories, Kubernetes contexts, included and excluded namespaces, values separated by a space) plus two switches (all contexts, mock data). No dynamic rows and no models; the draft is a handful of strings
+- The form only checks the shape of what was typed and the number of entries. **Review & save** calls `Service.previewConfigEdit(draft)`; `scripts/config_edit.py preview` validates every value and returns the diff, writing nothing. **Save** calls `applyConfigEdit()`: validated again, `config.json.bak` kept, one atomic write. Nothing is written while typing. The backend's messages are shown under the box they belong to and the next edit clears them
+- A saved config that cannot be shown without changing it (too many entries, a value that does not fit its box or contains a separator character, an unexpected shape) is not loaded: the editor says "cannot edit here" and the file is left alone
+- Paste is off: Ctrl+V, Shift+Insert and the middle click are intercepted and only show "Paste is off: type it" (Qt would read the whole clipboard before a box could apply its length limit). The editor reads no clipboard and starts no process; all its work goes through `Service.qml`. `config_store.py` waits at most 5 s for its lock and then reports "busy"
 - All text from the user or from `kubectl` is shown as plain text
 
 ### `CollapseChevron.qml` / `ProviderSummary.qml` / `CollapseAllBar.qml`
@@ -151,7 +152,7 @@
 
 - The "what to do next" card shown when a provider cannot work: a missing CLI (amber), a failed read (red) or nothing configured yet (blue). It also replaces the plain warning of a cluster whose API server does not answer
 - Driven by the optional `notice` object that the provider scripts send next to the error (built by `scripts/provider_notice.py`, fixed text only); without one it shows the plain error line, so a new provider needs no extra markup
-- The settings editor never uses the text box's native paste (Ctrl+V, Shift+Insert, middle click), because Qt reads the whole clipboard before applying the length limit. `ConfigEditor.qml` intercepts those and runs `scripts/paste_text.py` (`/usr/bin/wl-paste`, argument array, 2 s total timeout, byte cap of `limit*4+8`, process killed at the cap, control characters collapsed, over-limit text refused). `config_store.py` waits at most 5 s for its lock and then reports "busy". A config.json that is outside the editor's limits is not loaded into the form (the editor says "cannot edit here") instead of being truncated.
+- The settings editor never pastes and never reads the clipboard (see `ConfigEditor.qml` above); it starts no process of its own.
 - Commands are only displayed and copied to the clipboard (`wl-copy`, argument array, no shell); nothing in the panel runs them. All text is plain and bounded again in QML
 - Provider-script test doubles and the Python tests live in `tests/` (see `docs/testing.md`)
 
