@@ -4,6 +4,10 @@ The plugin reads `config.json` from the plugin folder on every refresh.
 
 Location: `~/.config/omarchy/plugins/heinsk.devops/config.json`
 
+No provider is enabled in the file the plugin ships with: each one needs the
+CLI you already use for it (`az`, `kubectl`, `gh`), so turn on the ones you
+have. The example below has Azure DevOps on.
+
 ## Full Example
 
 ```json
@@ -52,7 +56,7 @@ Location: `~/.config/omarchy/plugins/heinsk.devops/config.json`
 
 | Key           | Type    | Default | Description           |
 |---------------|---------|---------|-----------------------|
-| `azureDevOps` | boolean | `true`  | Azure DevOps provider |
+| `azureDevOps` | boolean | `false` | Azure DevOps provider |
 | `kubernetes`  | boolean | `false` | Kubernetes provider   |
 | `github`      | boolean | `false` | GitHub Actions provider |
 

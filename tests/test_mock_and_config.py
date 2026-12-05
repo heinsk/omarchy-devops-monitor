@@ -69,4 +69,28 @@ cfg.write_text(json.dumps({"x": "y" * (300 * 1024)}))
 rc, out, err = tool("read_config.py")
 check("read_config refuses a file above 256 KB", rc != 0 and out == "", err[:100])
 shutil.rmtree(tmp, ignore_errors=True)
+
+
+# The plugin must install and run with the standard command: nothing in the
+# file it ships with may need a CLI the install does not bring. No provider is
+# enabled, so the panel opens and says so instead of failing on a missing az.
+shipped = json.loads((REPO / "config.json").read_text())
+for name, on in (shipped.get("providers") or {}).items():
+    check("the shipped config leaves %s off" % name, on is False, on)
+panel_src = (REPO / "Panel.qml").read_text()
+check("the panel says what to do when nothing is on",
+      'objectName: "noProviders"' in panel_src and "NOTHING TO WATCH YET" in panel_src)
+check("...naming the tool each provider needs, since none is installed for them",
+      all(t in panel_src for t in ("needs az with the azure-devops extension",
+                                   "needs kubectl and a kubeconfig",
+                                   "needs gh, already signed in")))
+check("...and offering the step that helps", "onClicked: tabs._tab = 1" in panel_src)
+check("...which is gone as soon as a provider is on",
+      'root.service.github.status === "disabled"' in panel_src)
+check("the docs call every provider optional",
+      all(("### %s (optional)" % p) in (REPO / "README.md").read_text()
+          for p in ("Azure DevOps", "Kubernetes", "GitHub Actions")))
+check("the documented default matches the file",
+      "| `azureDevOps` | boolean | `false` |" in (REPO / "docs" / "configuration.md").read_text())
+
 finish()
