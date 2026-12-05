@@ -19,7 +19,7 @@ Item {
     readonly property bool podsPartial: podsReady < podsTotal
     readonly property bool depsPartial: depsReady < depsTotal
     readonly property bool healthy: ns.severity === "healthy"
-    readonly property real scale: Math.max(1, maxPods)
+    readonly property real podScale: Math.max(1, maxPods)
 
     height: Math.ceil(Style.font.body * 1.8)
 
@@ -52,14 +52,14 @@ Item {
         // Not-ready part (full length of the namespace), then the ready part on top.
         Rectangle {
             visible: root.podsPartial
-            width: parent.width * root.podsTotal / root.scale
+            width: parent.width * root.podsTotal / root.podScale
             height: parent.height
             radius: height / 2
             color: "#f38ba8"
             opacity: 0.55
         }
         Rectangle {
-            width: parent.width * root.podsReady / root.scale
+            width: parent.width * root.podsReady / root.podScale
             height: parent.height
             radius: height / 2
             color: root.podsPartial ? "#f9e2af" : "#4ec94e"

@@ -97,6 +97,36 @@ check("WorkflowTable forwards every signal RunTable emits",
           for s in ("openUrl", "toggleDetail", "detailRequested", "detailCancelled")))
 
 
+# Names QQuickItem already owns (Qt 6.12). Declaring one of them again in a
+# component that is an Item shadows the real thing: qmllint reports
+# "already exists in base type", and which one a binding reads is then a
+# question of where it is written.
+ITEM_MEMBERS = set("""
+activeFocus activeFocusOnTab anchors antialiasing baseline baselineOffset bottom
+children childrenRect clip containmentMask data enabled focus focusPolicy height
+horizontalCenter implicitHeight implicitWidth layer left objectName opacity palette
+parent resources right rotation scale smooth state states top transform
+transformOrigin transformOriginPoint transitions verticalCenter visible
+visibleChildren width x y z
+childAt contains ensurePolished forceActiveFocus grabToImage mapFromGlobal
+mapFromItem mapToGlobal mapToItem nextItemInFocusChain update
+""".split())
+
+shadowed = []
+for path in QML:
+    text = path.read_text()
+    base = re.search(r"^(\w+)\s*\{", text, re.M)
+    if not base or base.group(1) == "QtObject":
+        continue                       # not an Item: nothing of Item's to shadow
+    for m in re.finditer(r"^\s*(?:readonly\s+)?property\s+(?:alias\s+|[\w<>.]+\s+)(\w+)|"
+                         r"^\s*function\s+(\w+)", text, re.M):
+        name = m.group(1) or m.group(2)
+        if name in ITEM_MEMBERS:
+            shadowed.append("%s:%d declares '%s'" % (path.name, text[:m.start()].count("\n") + 1, name))
+
+check("nothing of ours shadows a name QQuickItem already has",
+      not shadowed, "\n      " + "\n      ".join(shadowed))
+
 # BarWidget hands the panel what it needs. A name it gets wrong, or a property
 # the panel declares readonly, fails silently at run time ("Cannot assign to
 # read-only property"), and the panel is left without it.
