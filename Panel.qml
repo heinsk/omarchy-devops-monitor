@@ -157,6 +157,7 @@ Panel {
             }
 
             Column {
+                id: tabs
                 width: parent.width
                 spacing: 0
 
@@ -283,19 +284,137 @@ Panel {
                         width: pipelineScroll.width
                         spacing: Style.space(8)
 
-                        // Nothing enabled -> say so instead of showing an empty tab
-                        Text {
+                        // Nothing enabled: the first thing anyone sees after
+                        // installing. Say which tool each provider needs, since
+                        // none is installed for them, and offer the one step.
+                        SectionCard {
+                            objectName: "noProviders"
                             visible: !!root.service
                                 && root.service.azureDevOps.status === "disabled"
                                 && root.service.kubernetes.status === "disabled"
                                 && root.service.github.status === "disabled"
-                            text: "No providers enabled. Turn one on in the Configuration tab."
-                            color: root.barForeground
-                            font.family: root.bar ? root.bar.fontFamily : Style.font.family
-                            font.pixelSize: Style.font.body
-                            opacity: 0.5
-                            wrapMode: Text.WordWrap
-                            width: parent.width
+                            tint: root.barForeground
+                            spacing: Style.space(12)
+
+                            Column {
+                                width: parent.width
+                                spacing: Style.space(6)
+
+                                Text {
+                                    text: "NOTHING TO WATCH YET"
+                                    textFormat: Text.PlainText
+                                    color: root.barForeground
+                                    opacity: 0.55
+                                    font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                                    font.pixelSize: Style.font.caption
+                                    font.letterSpacing: 1.2
+                                }
+                                Text {
+                                    text: "Turn on a provider whose command-line tool you already have. "
+                                        + "Each one reads the session you are signed in with; the plugin "
+                                        + "stores no credentials."
+                                    textFormat: Text.PlainText
+                                    color: root.barForeground
+                                    opacity: 0.8
+                                    width: parent.width
+                                    wrapMode: Text.WordWrap
+                                    font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                                    font.pixelSize: Style.font.body
+                                }
+                            }
+
+                            Column {
+                                width: parent.width
+                                spacing: Style.space(7)
+
+                                Repeater {
+                                    model: [
+                                        { name: "Azure DevOps", icon: "azure-devops", glyph: "\u25B6",
+                                          colour: "#0078d4", need: "needs az with the azure-devops extension" },
+                                        { name: "Kubernetes", icon: "kubernetes", glyph: "\u25C8",
+                                          colour: "#326ce5", need: "needs kubectl and a kubeconfig" },
+                                        { name: "GitHub Actions", icon: "github", glyph: "\u25C6",
+                                          colour: "#e6e8ee", need: "needs gh, already signed in" }
+                                    ]
+                                    delegate: Row {
+                                        width: parent.width
+                                        spacing: Style.space(10)
+
+                                        ProviderIcon {
+                                            iconName: modelData.icon
+                                            glyph: modelData.glyph
+                                            fallbackColor: modelData.colour
+                                            fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
+                                            anchors.verticalCenter: parent.verticalCenter
+                                        }
+                                        Text {
+                                            text: modelData.name
+                                            textFormat: Text.PlainText
+                                            color: root.barForeground
+                                            width: Style.space(130)
+                                            elide: Text.ElideRight
+                                            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                                            font.pixelSize: Style.font.body
+                                            anchors.verticalCenter: parent.verticalCenter
+                                        }
+                                        Text {
+                                            objectName: "providerNeed"
+                                            text: modelData.need
+                                            textFormat: Text.PlainText
+                                            color: root.barForeground
+                                            opacity: 0.6
+                                            width: parent.width - Style.space(16) - Style.space(130)
+                                                   - Style.space(10) * 2
+                                            elide: Text.ElideRight
+                                            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                                            font.pixelSize: Style.font.caption
+                                            anchors.verticalCenter: parent.verticalCenter
+                                        }
+                                    }
+                                }
+                            }
+
+                            Row {
+                                width: parent.width
+                                spacing: Style.space(12)
+
+                                Rectangle {
+                                    id: toConfig
+                                    objectName: "openConfigTab"
+                                    width: toConfigText.implicitWidth + Style.space(24)
+                                    height: toConfigText.implicitHeight + Style.space(14)
+                                    radius: Style.space(6)
+                                    color: Qt.rgba(root.barForeground.r, root.barForeground.g,
+                                                   root.barForeground.b, toConfigArea.containsMouse ? 0.22 : 0.12)
+                                    anchors.verticalCenter: parent.verticalCenter
+
+                                    Text {
+                                        id: toConfigText
+                                        anchors.centerIn: parent
+                                        text: "Open the Configuration tab"
+                                        textFormat: Text.PlainText
+                                        color: root.barForeground
+                                        font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                                        font.pixelSize: Style.font.caption
+                                    }
+                                    MouseArea {
+                                        id: toConfigArea
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: tabs._tab = 1
+                                    }
+                                }
+                                Text {
+                                    text: "or set providers in config.json"
+                                    textFormat: Text.PlainText
+                                    color: root.barForeground
+                                    opacity: 0.45
+                                    font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                                    font.pixelSize: Style.font.caption
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+                            }
                         }
 
                         // Collapse / expand every card at once. Shown only when two
