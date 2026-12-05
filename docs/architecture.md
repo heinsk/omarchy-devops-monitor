@@ -25,7 +25,7 @@
 
 2. **`BarWidget.qml` is the sole entry point.** It instantiates `Service` and loads `Panel.qml` via a `Loader`. The manifest declares only `bar-widget`.
 
-3. **`Service.qml` owns all data fetching.** It reads `config.json` (in the user's config folder) on startup, builds subprocess arguments, and runs the Python scripts. The UI only reads properties.
+3. **`Service.qml` owns all data fetching.** It reads `config.json` on startup, builds subprocess arguments, and runs the Python scripts. The UI only reads properties.
 
 4. **Python scripts, not shell scripts.** All CLI interaction happens in `scripts/azure_devops.py`, `scripts/kubernetes.py` and `scripts/github_actions.py`.
 
@@ -41,19 +41,12 @@
 - Loads `Panel.qml` via a `Loader`
 - Right-click or middle-click triggers manual refresh
 
-### `scripts/config_store.py` / `config_edit.py` / `read_config.py` / `write_config.py`
-
-- `config_store.py` is the only code that reads or writes `config.json`: location (`$XDG_CONFIG_HOME` or `~/.config` + plugin id), the one-time migration (copy, never move; `os.link` creates the file only if missing), the folder checks (0700, owned by the user, opened with `O_NOFOLLOW`), the 256 KB cap, symlink / non-regular refusals and atomic writes under `flock`
-- `config_edit.py preview|apply|contexts` serves the settings editor and reuses the provider validators (`azure_devops`, `github_actions`, `kubernetes`), so the saved values are always accepted by the providers. `preview` also returns `base`, the SHA-256 of the exact bytes of `config.json` it was computed from; `apply '<changes>' BASE` compares it with the file **under the folder lock** and, if the file changed since the preview, writes nothing and answers `stale` (the person has to review again), so what is written is exactly what was confirmed
-- `read_config.py` prints the config (after migration), or its path with `--path`; `write_config.py` flips a single boolean (provider and notification switches)
-
 ### `Service.qml`
 
 - Headless `Item` — no UI
-- On startup: asks `scripts/read_config.py --path` where `config.json` is, reads it via `scripts/read_config.py` (which runs the one-time migration), then runs Python scripts
+- On startup: reads `config.json` via `scripts/read_config.py`, then runs Python scripts
 - One refresh timer and watchdog per provider (`refresh.<provider>` seconds, clamped 30–3600); every provider refresh re-reads config first
 - Exposes: `overallStatus`, `lastUpdated`, `refreshing`, `azureDevOps`, `kubernetes`, `github`, per-provider `azureRefreshing` / `kubernetesRefreshing` / `githubRefreshing` / `azureLastUpdated` / `kubernetesLastUpdated` / `githubLastUpdated`
-- Settings editor: `configPath`, `editState`, `editPreview`, `editErrors`, `kubeContexts`; `previewConfigEdit(changes)`, `applyConfigEdit()`, `resetConfigEdit()`, `loadKubeContexts()`. Each is one `Process` with a single JSON argument to `scripts/config_edit.py`; a successful apply refreshes the providers
 - Functions: `refresh()` (all), `refreshProvider(name)`, `setProviderEnabled(name, bool)` (persists `providers.<name>` via `scripts/write_config.py`, then refreshes that provider)
 - Uses `Process` + `StdioCollector` from `Quickshell.Io`
 
@@ -91,7 +84,7 @@
 ### `scripts/github_actions.py`
 
 - Accepts `--repo OWNER/REPO` (repeatable, max 20, validated against a strict pattern) plus `--mock` / `--mock-error`
-- Finds `gh` in the trusted `PATH`, then a few per-user locations (`~/.local/bin`, mise), or uses `github.ghPath`; the file must be owned by you and not world-writable
+- Finds `gh` in the trusted `PATH`, then a few per-user locations (`~/.local/bin`, mise), or uses `github.ghPath`; the file must be owned by you or root, and neither it nor any folder above it may be writable by group or others
 - Runs `gh run list --repo OWNER/REPO --json ...` per repository (no shell, absolute path, trusted `PATH`, output and time limits)
 - Groups runs by workflow, keeps the latest run and the previous finished result; only `https://github.com/` links are kept
 - `cancelled` / `skipped` runs are not counted as failures
@@ -99,7 +92,7 @@
 
 ### `StatusIcon.qml` / `StatusBadge.qml`
 
-- `StatusIcon` draws a state as a Canvas icon (one shape per state); `StatusBadge` is the icon plus an optional text label, used by every table
+- `StatusIcon` draws a state as a Canvas icon (one shape per state): success, failed, running, warning, pending (waiting its turn), cancelled, skipped, unknown, and none. `StatusBadge` is the icon plus an optional text label, used by every table
 
 ### `BranchLabel.qml`
 
@@ -122,22 +115,14 @@
 
 - `RunTable` draws a titled table of pipelines, releases or workflows (one `RunRow` each, under a `RunHeader`); `WorkflowTable` uses it too
 - A row with details has a chevron; clicking the name emits `toggleDetail(openKey)`. `Panel.qml` keeps which rows are open (`detailOpen`) because the lists are rebuilt on every refresh
-- `JobDetail` shows the jobs (release stages) and tasks of the open row; the failing task is highlighted and `ErrorMessage` shows its message with a Copy icon. Everything is plain text, cleaned and bounded again in QML
-- For pipelines and workflows the table emits `detailRequested(key, spec, force)` and `Service.loadJobDetail()` answers in `Service.jobDetails[key]` (`loading` / `done` / `error`): one request at a time, a short queue, a 60 s watchdog and a cache of at most 40 entries. Releases need no request: their stages come with the refresh
-
-### `ConfigEditor.qml`
-
-- Shown by the Configuration tab (a `Loader` in `Panel.qml`) after **Edit settings**; it replaces the four read-only cards while open. It is unloaded when the panel closes
-- One row per item: Azure DevOps targets (organization + project), GitHub repositories, Kubernetes context chips (the ones `kubectl` lists plus the selected ones it does not list), namespaces to show / hide as chips with an add box (Enter adds), and the mock-data switch. `+ Add` adds a row, `×` removes it. The draft lives in `ListModel`s, so typing never rebuilds a box
-- The form only checks the shape of what was typed (required parts, duplicates, `owner/repo`, namespace names) and the number of rows. **Review & save** calls `Service.previewConfigEdit(draft)`; `scripts/config_edit.py preview` validates every value and returns the diff, writing nothing. **Save** calls `applyConfigEdit()`: validated again, sent together with the preview's `base`, `config.json.bak` kept, one atomic write; if `config.json` changed after the preview, nothing is written and the editor asks to review again. Nothing is written while typing. The backend's messages are shown on the row they belong to (blank rows are not sent, so the editor remembers which row each sent entry came from) and the next edit clears them
-- Safety rules, each one checked by `tests/test_editor_rules.py` on the source: the editor itself starts no process and reads no clipboard (only `PasteReader.qml` runs the paste script), no rich text; every text box has a maximum length and the paste guard; every list has a maximum number of rows equal to the backend's; a saved config that does not fit (too many entries, a value longer than its box, an unexpected shape) is not loaded and the editor says "cannot edit here"
-- Paste: Ctrl+V, Shift+Insert and the middle click are intercepted (Qt's own paste would read the whole clipboard before a box could apply its length limit) and go through `PasteReader.qml`, the only place of the editor that starts a process: one read at a time, `python3 scripts/clipboard_read.py LIMIT [--primary]` as an argument array, a 4 s watchdog. The script runs `timeout --signal=KILL 2.5 wl-paste --no-newline --type text/plain` in its own session, reads for at most 2 s and `LIMIT*4+16` bytes, kills the whole session when it ends (also on TERM / HUP / INT), and refuses text that is too long, empty, not UTF-8 or not one plain line. The answer goes to the box that asked; if that box was removed meanwhile it is dropped. `config_store.py` waits at most 5 s for its lock and then reports "busy"
-- All text from the user or from `kubectl` is shown as plain text
+- `JobDetail` shows the jobs (release stages) and tasks of the open row. Each job opens and closes on its own: a job that failed starts open, the rest start closed, and `toggleGroup(key, open)` travels up to `Panel.jobOpen` (kept there, like `detailOpen`, because a refresh rebuilds the lists). A job and a step each carry a `url` built by the backend (Azure: `_build/results?buildId=…&view=logs&j=…&t=…`, GitHub: the API's own job page plus `#step:N:1`), and the link icon emits `openUrl`, which the table passes to the same checked opener the row link uses; the failing task is highlighted and `ErrorMessage` shows its message with a Copy icon. Everything is plain text, cleaned and bounded again in QML
+- For pipelines and workflows the table emits `detailRequested(key, spec, force)` and `Service.loadJobDetail()` answers in `Service.jobDetails[key]` (`loading` / `done` / `error`): one request at a time, a queue of at most 10, a 90 s watchdog and a cache of at most 40 entries. Releases need no request: their stages come with the refresh
+- A run that has ended is asked for once and then kept; one still running is asked for again each time the row is opened. Closing a row emits `detailCancelled(key)` and `Service.cancelJobDetail()` drops its request when it has not started, so a row nobody looks at does not hold the ones behind it. A request refused because the queue is full says so on the row instead of leaving it on the spinner
 
 ### `CollapseChevron.qml` / `ProviderSummary.qml` / `CollapseAllBar.qml`
 
 - Each provider card header has a click area (`azureHeaderToggle`, `k8sHeaderToggle`, `githubHeaderToggle`) and a `CollapseChevron`. The Silence control and the refresh icon sit above that area, so they do not toggle the card
-- `Panel.qml` keeps which cards are collapsed (`collapsed`, with `toggleCollapsed(name)` and `setAllCollapsed(value)`) in memory only. It is deliberately not saved: that would mean writing the settings file on every click. Only the three provider names are accepted
+- `Panel.qml` keeps which cards are collapsed (`collapsed`, with `toggleCollapsed(name)` and `setAllCollapsed(value)`) in memory only. It is deliberately not written to `config.json`: that would rewrite the plugin folder on every click, and Omarchy reloads the plugin whenever a file in it changes. Only the three provider names are accepted
 - A collapsed card hides its notice and its tables / clusters (they stay loaded, so refresh, alerts and open rows are untouched) and shows `ProviderSummary` in the header
 - `ProviderSummary` reads the data the provider already produced (nothing is fetched): status, number of projects / repos / clusters and run counts (Azure DevOps, GitHub) or failed / warning issues (Kubernetes). Numbers are bounded and strings cleaned again; for an offline provider it shows the notice title or the error text. It is clipped to the room left by the Silence control
 - `CollapseAllBar` has the two pills and only emits `collapseAll()` / `expandAll()`
@@ -152,7 +137,6 @@
 
 - The "what to do next" card shown when a provider cannot work: a missing CLI (amber), a failed read (red) or nothing configured yet (blue). It also replaces the plain warning of a cluster whose API server does not answer
 - Driven by the optional `notice` object that the provider scripts send next to the error (built by `scripts/provider_notice.py`, fixed text only); without one it shows the plain error line, so a new provider needs no extra markup
-- The settings editor never pastes and never reads the clipboard (see `ConfigEditor.qml` above); it starts no process of its own.
 - Commands are only displayed and copied to the clipboard (`wl-copy`, argument array, no shell); nothing in the panel runs them. All text is plain and bounded again in QML
 - Provider-script test doubles and the Python tests live in `tests/` (see `docs/testing.md`)
 
@@ -176,7 +160,7 @@
 
 ```
 Component.onCompleted
-  -> read_config.py (~/.config/<plugin id>/config.json; migrates once)
+  -> cat config.json
   -> parse targets
   -> python3 scripts/azure_devops.py --target ORG PROJECT
   -> az pipelines runs list
@@ -195,11 +179,8 @@ heinsk.devops/
 |-- Service.qml          <- data and state
 |-- Panel.qml            <- popup UI
 |-- K8sClusterDetail.qml, K8sIssueRow.qml, NamespaceRow.qml, NamespaceChips.qml  <- Kubernetes detail views
-|-- ConfigEditor.qml     <- settings editor of the Configuration tab (draft, checks, review)
-|-- config.json          <- default configuration shipped with the plugin; copied ONCE to the user's config folder, then ignored
+|-- config.json          <- user configuration
 |-- scripts/
-|   |-- config_store.py  <- where config.json lives, migration, safe read / atomic write
-|   |-- config_edit.py   <- preview / apply / contexts for the settings editor
 |   |-- azure_devops.py  <- Azure DevOps CLI wrapper
 |   |-- kubernetes.py    <- kubectl wrapper
 |   +-- github_actions.py <- gh wrapper

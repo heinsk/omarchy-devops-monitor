@@ -23,6 +23,7 @@ Item {
         if (s === "success" || s === "healthy") return "success"
         if (s === "failed" || s === "offline" || s === "critical") return "failed"
         if (s === "running") return "running"
+        if (s === "pending") return "pending"
         if (s === "warning") return "warning"
         if (s === "cancelled") return "cancelled"
         if (s === "skipped") return "skipped"
@@ -50,7 +51,8 @@ Item {
         anchors.centerIn: parent
         antialiasing: true
         transformOrigin: Item.Center
-        opacity: (root.kind === "cancelled" || root.kind === "skipped" || root.kind === "unknown" || root.kind === "none") ? 0.6 : 1.0
+        opacity: (root.kind === "cancelled" || root.kind === "skipped" || root.kind === "pending"
+                  || root.kind === "unknown" || root.kind === "none") ? 0.6 : 1.0
 
         property string kind: root.kind
         property color col: root.iconColor
@@ -112,6 +114,14 @@ Item {
                 ctx.moveTo(cx - r * 0.16, cy - r * 0.40)
                 ctx.lineTo(cx + r * 0.24, cy)
                 ctx.lineTo(cx - r * 0.16, cy + r * 0.40)
+                ctx.stroke()
+            } else if (kind === "pending") {
+                // Waiting its turn: a clock face, told apart from "unknown"
+                // (a dot) and from "running" (an arc that turns).
+                ring()
+                ctx.beginPath()
+                ctx.moveTo(cx, cy - r * 0.42); ctx.lineTo(cx, cy)
+                ctx.lineTo(cx + r * 0.34, cy)
                 ctx.stroke()
             } else if (kind === "unknown") {
                 ring()

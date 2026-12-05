@@ -17,11 +17,14 @@ Column {
     // Jobs of each run (answered by the host) and which rows are open
     property var details: ({})
     property var openKeys: ({})
+    property var openJobs: ({})
     property var isTrusted: function(url) { return false }
 
     signal openUrl(string url)
     signal toggleDetail(string openKey)
     signal detailRequested(string dataKey, var spec, bool force)
+    signal detailCancelled(string dataKey)
+    signal toggleJob(string jobKey, bool open)
 
     readonly property var _items: (repoData && repoData.pipelineList) || []
     readonly property bool _hasError: !!repoData && repoData.status === "offline"
@@ -78,11 +81,14 @@ Column {
         items: root._items
         details: root.details
         openKeys: root.openKeys
+        openJobs: root.openJobs
         isTrusted: root.isTrusted
         textColor: root.textColor
         fontFamily: root.fontFamily
         onOpenUrl: function(url) { root.openUrl(url) }
         onToggleDetail: function(key) { root.toggleDetail(key) }
         onDetailRequested: function(key, spec, force) { root.detailRequested(key, spec, force) }
+        onDetailCancelled: function(key) { root.detailCancelled(key) }
+        onToggleJob: function(key, open) { root.toggleJob(key, open) }
     }
 }

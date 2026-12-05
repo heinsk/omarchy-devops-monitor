@@ -16,7 +16,7 @@ omarchy-restart-shell
 
 ## 2. Configure
 
-The easiest way is the **Configuration** tab → **Edit settings** (Azure DevOps targets, GitHub repositories, Kubernetes contexts and namespaces). To edit the file by hand, it is `~/.config/io.github.heinsk.devops-monitor/config.json` (created on first run; since 0.3.8 it no longer lives in the plugin folder, and a `config.json` in the plugin folder is copied there once and then ignored):
+Create or edit `~/.config/omarchy/plugins/io.github.heinsk.devops-monitor/config.json`:
 
 ```json
 {
@@ -214,9 +214,9 @@ If `command -v gh` prints a path somewhere else, set it explicitly:
 "github": { "ghPath": "/home/you/.local/share/mise/installs/gh/latest/gh_2.102.0_linux_amd64/bin/gh" }
 ```
 
-`ghPath` must be an absolute path to an executable you own that is not
-world-writable (and not in a world-writable folder); otherwise the panel
-says so instead of running it. Pin a path without a version number when your
+`ghPath` must be an absolute path to an executable you own (or root owns) that
+neither your group nor anyone else can write to, in folders that only you or
+root can change; otherwise the panel says so instead of running it. Pin a path without a version number when your
 installer offers one, so upgrades do not break it.
 
 ### Enable in config
@@ -232,8 +232,7 @@ installer offers one, so upgrades do not break it.
   that are not valid repository names make the provider show an error in
   the panel and nothing is passed to `gh`.
 - You can also turn the provider on from the Configuration tab; the
-  switch edits only `providers.github` in `config.json`, and **Edit settings**
-  adds or removes repositories.
+  switch edits only `providers.github` in `config.json`.
 
 ### Test
 
@@ -260,13 +259,13 @@ repository's last 30 runs) are shown.
 | Symptom | Fix |
 |---------|-----|
 | `gh CLI not found — install github-cli` | Install `github-cli`, or if you already have `gh` elsewhere (mise, Homebrew) set `github.ghPath` — see above |
-| `github.ghPath is not a usable gh executable` | Use an absolute path to an executable you own, not world-writable |
+| `github.ghPath is not a usable gh executable` | Use an absolute path to an executable you own, with no group or world write permission, in folders only you or root can change |
 | `Not logged in to GitHub — run: gh auth login` | Run `gh auth login` for `github.com` |
 | `Invalid repository ...` | Use the `owner/repo` form, e.g. `my-org/web-app` |
 | `Too many repositories configured (...) — max is 20` | Shorten the `repos` list (the panel itself only passes the first 20) |
 | `JSON parse error in gh output (... starts with: ...)` | `gh` printed something that is not the expected JSON; the start of its output is shown. Run `gh run list --repo OWNER/REPO --limit 5 --json databaseId,workflowName,status,conclusion,url` in a terminal and compare (also check `gh --version`) |
 | A repository shows `Offline` | `gh` failed for it (not found, no access, timeout after 30 s); the message is shown in the panel |
-| `No repositories configured — add owner/repo entries under github.repos in config.json` | Add at least one repository with **Edit settings** (or to `github.repos`) |
+| `No repositories configured — add owner/repo entries under github.repos in config.json` | Add at least one repository to `github.repos` |
 
 ## Per-provider refresh and enable/disable
 
@@ -338,6 +337,10 @@ The bar shows the pipeline icon with a status dot. Click to open the panel.
 ```json
 "development": { "mockData": true }
 ```
+
+While this is on, the Configuration tab opens with a "DEMO MODE — MOCK DATA"
+card: every provider answers from `mock/*.json`, so nothing the panel shows is
+live. The card is gone as soon as `mockData` is back to `false`.
 
 Test scripts directly:
 

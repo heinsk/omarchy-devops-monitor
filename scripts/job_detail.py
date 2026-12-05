@@ -101,7 +101,7 @@ def azure_build(org: str, project: str, build_id: int) -> int:
     if err:
         return fail(err)
     timeline = data[0] if data else {}
-    jobs = az.parse_timeline(timeline)
+    jobs = az.parse_timeline(timeline, org, project, build_id)
     return emit({"ok": True, "provider": "azure-devops", "jobs": jobs})
 
 
@@ -179,6 +179,15 @@ def _annotation_messages(items: Any) -> list[str]:
     return out
 
 
+def _step_url(job_url: str, number: Any) -> str:
+    """A step is an anchor inside its job's page: #step:<number>:<line>."""
+    if not job_url or isinstance(number, bool) or not isinstance(number, int):
+        return ""
+    if not 0 < number <= 999:
+        return ""
+    return "%s#step:%d:1" % (job_url, number)
+
+
 def parse_github_jobs(payload: Any) -> list[dict]:
     jobs_in = payload.get("jobs") if isinstance(payload, dict) else None
     if not isinstance(jobs_in, list):
@@ -187,6 +196,9 @@ def parse_github_jobs(payload: Any) -> list[dict]:
     for j in jobs_in:
         if not isinstance(j, dict) or len(jobs) >= az.MAX_DETAIL_JOBS:
             continue
+        # The API gives each job the address of its own log page; it is checked
+        # like any other URL from outside before it travels to the panel.
+        job_url = gh._safe_url(j.get("html_url"))
         tasks = []
         steps = j.get("steps")
         for s in (steps if isinstance(steps, list) else []):
@@ -197,6 +209,7 @@ def parse_github_jobs(payload: Any) -> list[dict]:
                 "status":      _gh_status(s.get("status"), s.get("conclusion")),
                 "durationSec": az._seconds(s.get("started_at"), s.get("completed_at")),
                 "messages":    [],
+                "url":         _step_url(job_url, s.get("number")),
             })
         jobs.append({
             "_id":         az._safe_id(j.get("id")),
@@ -206,6 +219,7 @@ def parse_github_jobs(payload: Any) -> list[dict]:
             "durationSec": az._seconds(j.get("started_at"), j.get("completed_at")),
             "messages":    [],
             "tasks":       tasks,
+            "url":         job_url,
         })
     return jobs
 

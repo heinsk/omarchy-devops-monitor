@@ -34,7 +34,7 @@ Item {
     signal openConfigRequested()
 
     // ── Sanitizing helpers ────────────────────────────────────────────────────
-    function clip(value, limit) {
+    function shorten(value, limit) {
         if (typeof value !== "string") return ""
         return value.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff]/g, " ")
                     .replace(/\s+/g, " ").trim().substring(0, limit)
@@ -43,16 +43,16 @@ Item {
     readonly property var _notice: {
         var n = providerData ? providerData.notice : null
         if (!n || typeof n !== "object") return null
-        var title = clip(n.title, 80)
+        var title = shorten(n.title, 80)
         if (title === "") return null
         var kind = (n.kind === "setup" || n.kind === "error" || n.kind === "empty") ? n.kind : "error"
         var steps = []
         var raw = (n.steps && typeof n.steps.length === "number") ? n.steps : []
         for (var i = 0; i < raw.length && steps.length < 5; i++) {
-            var cmd = raw[i] ? clip(raw[i].command, 200) : ""
-            if (cmd !== "") steps.push({ label: clip(raw[i].label, 60), command: cmd })
+            var cmd = raw[i] ? shorten(raw[i].command, 200) : ""
+            if (cmd !== "") steps.push({ label: shorten(raw[i].label, 60), command: cmd })
         }
-        return { kind: kind, title: title, message: clip(n.message, 240), steps: steps, footer: clip(n.footer, 160) }
+        return { kind: kind, title: title, message: shorten(n.message, 240), steps: steps, footer: shorten(n.footer, 160) }
     }
 
     readonly property bool _hasError: !!providerData
@@ -92,9 +92,9 @@ Item {
         Text {
             textFormat: Text.PlainText
             text: root._missingDependency
-                ? ("Install " + root.clip(root.providerData.dependency, 60) + " to enable this provider"
-                   + ((root.providerData.hint || "") !== "" ? " (" + root.clip(root.providerData.hint, 100) + ")" : ""))
-                : root.clip(root.providerData ? root.providerData.error : "", 300)
+                ? ("Install " + root.shorten(root.providerData.dependency, 60) + " to enable this provider"
+                   + ((root.providerData.hint || "") !== "" ? " (" + root.shorten(root.providerData.hint, 100) + ")" : ""))
+                : root.shorten(root.providerData ? root.providerData.error : "", 300)
             color: root.accent
             font.family: root.fontFamily
             font.pixelSize: Style.font.body

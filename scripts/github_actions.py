@@ -94,11 +94,13 @@ _HOME_GH_PATTERNS = (
 def _usable_gh(path: str) -> str | None:
     """Return the resolved path if `path` is an acceptable gh executable.
 
-    Requirements: absolute, resolves to a regular executable file owned by
-    the current user (or root) that is not world-writable, inside a directory
-    that is not world-writable (unless sticky) either. This
-    keeps "any path" from becoming "run whatever is dropped in a shared
-    folder".
+    The process started from this path receives the person's GitHub tokens, so
+    nobody else may be able to replace it. Requirements: absolute, resolves to
+    a regular executable file owned by the current user (or root) that is not
+    writable by its group or by others, and every folder above it (up to /) is
+    owned by the current user or root and is not writable by group or others
+    (a sticky folder such as /tmp is the one exception). This keeps "any path"
+    from becoming "run whatever someone else can drop or swap in".
     """
     try:
         if not path or len(path) > 300 or not os.path.isabs(path):
@@ -109,11 +111,19 @@ def _usable_gh(path: str) -> str | None:
         st = os.stat(real)
         if not os.path.isfile(real) or not os.access(real, os.X_OK):
             return None
-        if st.st_uid not in (0, os.geteuid()) or st.st_mode & 0o002:
+        if st.st_uid not in (0, os.geteuid()) or st.st_mode & 0o022:
             return None
-        dst = os.stat(os.path.dirname(real))
-        if dst.st_mode & 0o002 and not dst.st_mode & 0o1000:
-            return None
+        folder = os.path.dirname(real)
+        while True:
+            dst = os.stat(folder)
+            if dst.st_uid not in (0, os.geteuid()):
+                return None
+            if dst.st_mode & 0o022 and not dst.st_mode & 0o1000:
+                return None
+            parent = os.path.dirname(folder)
+            if parent == folder:
+                break
+            folder = parent
         return real
     except OSError:
         return None
@@ -140,7 +150,7 @@ def _find_gh() -> str:
             if not path:
                 raise ValueError(
                     "github.ghPath is not a usable gh executable (needs an absolute path to an "
-                    "executable you own that is not world-writable)")
+                    "executable you own, in folders that only you or root can change)")
         else:
             path = shutil.which("gh", path=TRUSTED_PATH) or _discover_home_gh()
         if not path:

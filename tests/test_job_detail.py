@@ -223,5 +223,76 @@ mock_gh = json.loads((REPO / "mock" / "github-actions.json").read_text())
 check("mock lists carry run ids", all(p["runId"] for t in mock_az["targets"] for p in t["pipelineList"])
       and all(p["runId"] for r in mock_gh["repos"] for p in r["pipelineList"]))
 
+
+# ── A link straight to one job, or to one step ────────────────────────────────
+# The ids come from the provider, so each is checked before it becomes a URL,
+# and the address is validated again afterwards. Anything doubtful: no link,
+# and the panel then shows no icon rather than a wrong one.
+
+def guid(n):
+    return "%08d-0000-4000-8000-%012d" % (n, n)
+
+
+JOB, TASK = guid(1), guid(2)
+timeline = {"records": [
+    {"id": JOB, "type": "Job", "name": "Build", "state": "completed", "result": "succeeded", "order": 1},
+    {"id": TASK, "type": "Task", "name": "Compile", "parentId": JOB,
+     "state": "completed", "result": "succeeded", "order": 1},
+    {"id": "not-a-guid", "type": "Task", "name": "Odd", "parentId": JOB,
+     "state": "completed", "result": "failed", "order": 2},
+]}
+
+jobs = az.parse_timeline(timeline, "https://dev.azure.com/my-org", "My Project", 4321)
+job = jobs[0]
+check("azure: a job links to its own logs",
+      job["url"] == "https://dev.azure.com/my-org/My%20Project/_build/results"
+                    "?buildId=4321&view=logs&j=" + JOB, job["url"])
+check("azure: a task links to itself inside that job",
+      job["tasks"][0]["url"] == job["url"] + "&t=" + TASK, job["tasks"][0]["url"])
+check("azure: a project name with a space is encoded", "%20" in job["url"])
+check("azure: an id that is not a GUID gets no link", job["tasks"][1]["url"] == "",
+      job["tasks"][1]["url"])
+check("azure: without org, project and build there are no links",
+      az.parse_timeline(timeline)[0]["url"] == "")
+check("azure: a host that is not Azure gets no link",
+      az.parse_timeline(timeline, "https://evil.example.com/o", "p", 1)[0]["url"] == "")
+check("azure: a build id that is not a number gets no link",
+      az.parse_timeline(timeline, "https://dev.azure.com/o", "p", "1 OR 1")[0]["url"] == "")
+
+gh_payload = {"jobs": [
+    {"id": 9, "name": "Test", "status": "completed", "conclusion": "failure",
+     "html_url": "https://github.com/owner/repo/actions/runs/123/job/456",
+     "steps": [{"name": "Run tests", "number": 4, "status": "completed", "conclusion": "failure"},
+               {"name": "No number", "status": "completed", "conclusion": "success"},
+               {"name": "Zero", "number": 0, "status": "completed", "conclusion": "success"},
+               {"name": "Not a number", "number": True, "status": "completed", "conclusion": "success"}]},
+    {"id": 10, "name": "Elsewhere", "status": "completed", "conclusion": "success",
+     "html_url": "https://evil.example.com/x", "steps": [{"name": "s", "number": 1}]},
+]}
+gj = jd.parse_github_jobs(gh_payload)
+check("github: a job links to the page the API gave",
+      gj[0]["url"] == "https://github.com/owner/repo/actions/runs/123/job/456", gj[0]["url"])
+check("github: a step links to its anchor in that page",
+      gj[0]["tasks"][0]["url"] == gj[0]["url"] + "#step:4:1", gj[0]["tasks"][0]["url"])
+check("github: a step without a usable number gets no link",
+      [t["url"] for t in gj[0]["tasks"][1:]] == ["", "", ""], [t["url"] for t in gj[0]["tasks"]])
+check("github: a page outside github.com is refused, and its steps with it",
+      gj[1]["url"] == "" and gj[1]["tasks"][0]["url"] == "")
+
+# What the panel is handed in demo mode has to look like the real thing.
+mock_detail = json.loads((REPO / "mock" / "job-detail.json").read_text())
+for kind, group in mock_detail.items():
+    for ident, mjobs in group.items():
+        for mjob in mjobs:
+            where = "%s/%s/%s" % (kind, ident, mjob.get("name"))
+            ok = (az._validate_azure_url(mjob.get("url", "")) if kind == "azure"
+                  else gh._safe_url(mjob.get("url", "")))
+            check("mock %s: the job has a usable link" % where, bool(ok), mjob.get("url"))
+            for mtask in mjob.get("tasks") or []:
+                ok = (az._validate_azure_url(mtask.get("url", "")) if kind == "azure"
+                      else gh._safe_url(mtask.get("url", "")))
+                check("mock %s: step '%s' has a usable link" % (where, mtask.get("name")), bool(ok),
+                      mtask.get("url"))
+
 fake.cleanup()
 finish()

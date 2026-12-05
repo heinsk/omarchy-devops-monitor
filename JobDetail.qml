@@ -21,6 +21,43 @@ Rectangle {
     property color textColor: "white"
     property var fontFamily: Style.font.family
 
+    // Each job can be opened or closed on its own. What is open is kept by the
+    // panel (`openGroups`), not here, because a refresh rebuilds these lists.
+    // A job the person has not touched follows the default below.
+    property string detailKey: ""         // identifies the run these jobs belong to
+    property var openGroups: ({})
+    // Carries the state the job should take, not a request to flip the
+    // stored value: a job absent from the map follows the default below,
+    // so flipping what is stored would get the first click wrong.
+    signal toggleGroup(string key, bool open)
+
+    // Asks the host to open a job's or a step's own page. The address comes
+    // from the backend, which builds and checks it; the host checks it again
+    // before handing it to the browser.
+    signal openUrl(string url)
+
+    // Width kept for the link icon, so every duration lines up whether or not
+    // a job or step has a page of its own.
+    readonly property real linkWidth: Style.space(16) + Style.space(8)
+
+    // The address the backend built for this job or step, if any.
+    function _url(item) {
+        var u = item && item.url
+        return (typeof u === "string" && u.length > 0 && u.length <= 300) ? u : ""
+    }
+
+    function groupKey(index, g) {
+        return detailKey + "#" + index + "#" + _clip(g && g.name, 120)
+    }
+
+    // Untouched: a job that failed opens, so its failing task and message are
+    // there to read; the rest stay closed.
+    function groupOpen(index, g) {
+        var stored = openGroups[groupKey(index, g)]
+        if (stored === undefined) return _status(g && g.status) === "failed"
+        return stored === true
+    }
+
     // Objects reached through a Repeater's modelData are not always real JS
     // arrays (Array.isArray() is false for them), so lists are recognised by
     // their length instead.
@@ -44,7 +81,7 @@ Rectangle {
     }
 
     function _status(s) {
-        return ["success", "failed", "running", "cancelled", "skipped"].indexOf(s) >= 0 ? s : "unknown"
+        return ["success", "failed", "running", "pending", "cancelled", "skipped"].indexOf(s) >= 0 ? s : "unknown"
     }
 
     width: parent ? parent.width : 0
@@ -96,40 +133,76 @@ Rectangle {
                 width: col.width
                 spacing: Style.space(1)
                 readonly property var g: modelData || ({})
+                readonly property string key: root.groupKey(index, grp.g)
+                readonly property bool open: root.groupOpen(index, grp.g)
+                readonly property bool hasContent:
+                    root._arr(grp.g.tasks).length > 0 || root._arr(grp.g.messages).length > 0
 
-                Row {
+                Item {
                     width: parent.width
-                    spacing: Style.space(6)
-                    StatusIcon {
-                        status: root._status(grp.g.status)
-                        size: Style.space(13)
-                        mutedColor: root.textColor
-                        animate: false
-                        anchors.verticalCenter: parent.verticalCenter
+                    height: header.implicitHeight
+
+                    MouseArea {
+                        objectName: "jobToggle"
+                        anchors.fill: parent
+                        enabled: grp.hasContent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.toggleGroup(grp.key, !grp.open)
                     }
-                    Text {
-                        objectName: "groupName"
-                        textFormat: Text.PlainText
-                        text: root._clip((grp.g.stage ? grp.g.stage + " · " : "") + (grp.g.name || ""), 120)
-                        width: parent.width - Style.space(13) - Style.space(6) - durText.width - Style.space(6)
-                        elide: Text.ElideRight
-                        color: root.textColor
-                        opacity: grp.g.status === "failed" ? 1.0 : 0.85
-                        font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                    Text {
-                        id: durText
-                        textFormat: Text.PlainText
-                        text: root.duration(grp.g.durationSec)
-                        color: root.textColor; opacity: 0.55
-                        font.family: root.fontFamily; font.pixelSize: Style.font.caption
-                        anchors.verticalCenter: parent.verticalCenter
+
+                    Row {
+                        id: header
+                        width: parent.width
+                        spacing: Style.space(6)
+                        CollapseChevron {
+                            objectName: "jobChevron"
+                            open: grp.open
+                            tint: root.textColor
+                            // Kept in the layout when there is nothing to open,
+                            // so every job name starts at the same place.
+                            opacity: grp.hasContent ? 0.6 : 0
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                        StatusIcon {
+                            status: root._status(grp.g.status)
+                            size: Style.space(13)
+                            mutedColor: root.textColor
+                            animate: false
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                        Text {
+                            objectName: "groupName"
+                            textFormat: Text.PlainText
+                            text: root._clip((grp.g.stage ? grp.g.stage + " · " : "") + (grp.g.name || ""), 120)
+                            width: parent.width - Style.space(10) - Style.space(13)
+                                   - durText.width - root.linkWidth - Style.space(6) * 4
+                            elide: Text.ElideRight
+                            color: root.textColor
+                            opacity: grp.g.status === "failed" ? 1.0 : 0.85
+                            font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                        Text {
+                            id: durText
+                            textFormat: Text.PlainText
+                            text: root.duration(grp.g.durationSec)
+                            color: root.textColor; opacity: 0.55
+                            font.family: root.fontFamily; font.pixelSize: Style.font.caption
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                        LinkIcon {
+                            objectName: "jobLink"
+                            width: root.linkWidth
+                            active: root._url(grp.g) !== ""
+                            mutedColor: root.textColor
+                            anchors.verticalCenter: parent.verticalCenter
+                            onClicked: root.openUrl(root._url(grp.g))
+                        }
                     }
                 }
 
                 Repeater {
-                    model: root._arr(grp.g.messages)
+                    model: grp.open ? root._arr(grp.g.messages) : []
                     delegate: ErrorMessage {
                         x: Style.space(19)
                         width: grp.width - Style.space(19)
@@ -140,7 +213,7 @@ Rectangle {
                 }
 
                 Repeater {
-                    model: root._arr(grp.g.tasks)
+                    model: grp.open ? root._arr(grp.g.tasks) : []
                     delegate: Column {
                         id: tk
                         x: Style.space(19)
@@ -169,7 +242,8 @@ Rectangle {
                                     objectName: "taskName"
                                     textFormat: Text.PlainText
                                     text: root._clip(tk.t.name, 100)
-                                    width: parent.width - Style.space(11) - Style.space(6) - taskDur.width - Style.space(6)
+                                    width: parent.width - Style.space(11) - taskDur.width
+                                           - root.linkWidth - Style.space(6) * 3
                                     elide: Text.ElideRight
                                     color: tk.t.status === "failed" ? "#e05050" : root.textColor
                                     opacity: tk.t.status === "failed" ? 1.0 : 0.7
@@ -183,6 +257,14 @@ Rectangle {
                                     color: root.textColor; opacity: 0.45
                                     font.family: root.fontFamily; font.pixelSize: Style.font.caption
                                     anchors.verticalCenter: parent.verticalCenter
+                                }
+                                LinkIcon {
+                                    objectName: "stepLink"
+                                    width: root.linkWidth
+                                    active: root._url(tk.t) !== ""
+                                    mutedColor: root.textColor
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    onClicked: root.openUrl(root._url(tk.t))
                                 }
                             }
                         }

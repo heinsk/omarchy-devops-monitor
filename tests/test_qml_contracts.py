@@ -1,0 +1,212 @@
+"""Every property and handler set on one of the plugin's own components must exist.
+
+QML accepts an unknown name only at load time: "Cannot assign to non-existent
+property" aborts the whole file, so one wrong handler in Panel.qml takes the
+panel with it and the bar icon stops doing anything. These checks read the
+components rather than the running shell, so they catch it before a release.
+"""
+import re
+from support import *
+
+QML = sorted(p for p in REPO.glob("*.qml"))
+OWN = {p.stem: p for p in QML}
+
+# Members every Item-derived component has. A component of ours whose own root
+# type comes from QtQuick or from the shell is checked against this list only,
+# which is why it has to hold the names a plugin file actually uses.
+BUILTIN = set("""
+id objectName parent children data states transitions
+x y z width height implicitWidth implicitHeight childrenRect
+anchors baselineOffset clip enabled focus activeFocus visible opacity
+rotation scale transformOrigin transform smooth antialiasing layer
+spacing padding topPadding leftPadding rightPadding bottomPadding
+model delegate sourceComponent source active asynchronous
+onCompleted onDestruction onLoaded onStatusChanged onClicked onPressed
+onReleased onEntered onExited onWheel onVisibleChanged onWidthChanged
+onHeightChanged onXChanged onYChanged onOpacityChanged onEnabledChanged
+onFocusChanged onActiveFocusChanged onParentChanged onImplicitWidthChanged
+onImplicitHeightChanged onCurrentIndexChanged onCountChanged onTextChanged
+""".split())
+
+
+def declared(stem, seen=None):
+    """Names a component of ours answers to: its own, plus its base's if we own it."""
+    seen = seen or set()
+    if stem in seen or stem not in OWN:
+        return set()
+    seen.add(stem)
+    text = OWN[stem].read_text()
+    names = set()
+    for m in re.finditer(r"^\s*(?:required\s+)?(?:readonly\s+)?(?:default\s+)?property\s+"
+                         r"(?:alias\s+|[\w<>.]+\s+)(\w+)", text, re.M):
+        names.add(m.group(1))
+        names.add("on" + m.group(1)[0].upper() + m.group(1)[1:] + "Changed")
+    for m in re.finditer(r"^\s*signal\s+(\w+)", text, re.M):
+        names.add(m.group(1))
+        names.add("on" + m.group(1)[0].upper() + m.group(1)[1:])
+    for m in re.finditer(r"^\s*function\s+(\w+)", text, re.M):
+        names.add(m.group(1))
+    base = re.search(r"^(\w+)\s*\{", text, re.M)
+    if base:
+        names |= declared(base.group(1), seen)
+    return names
+
+
+def assignments(text, brace):
+    """Names assigned directly inside the block whose opening brace is at `brace`."""
+    out, depth, i = [], 0, brace
+    while i < len(text):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return out
+        elif depth == 1 and text[i] == "\n":
+            m = re.match(r"[ \t]*(\w+)\s*:(?!:)", text[i + 1:])
+            if m:
+                out.append(m.group(1))
+        i += 1
+    return out
+
+
+bad = []
+blocks = 0
+for path in QML:
+    text = path.read_text()
+    # A component is used on its own line, or as a value: `delegate: RunTable {`.
+    for m in re.finditer(r"(?:^[ \t]*|:[ \t]*)([A-Z]\w*)\s*\{", text, re.M):
+        stem = m.group(1)
+        if stem not in OWN or path.stem == stem:
+            continue
+        blocks += 1
+        known = declared(stem) | BUILTIN
+        for name in assignments(text, text.index("{", m.start())):
+            if name not in known:
+                line = text[:m.start()].count("\n") + 1
+                bad.append("%s:%d %s has no '%s'" % (path.name, line, stem, name))
+
+check("every property set on one of our components exists (%d uses checked)" % blocks,
+      not bad, "\n      " + "\n      ".join(bad))
+
+# The one that got away: WorkflowTable forwards RunTable's signals, so a row
+# closed under it has to reach the service like any other.
+wt = (REPO / "WorkflowTable.qml").read_text()
+check("WorkflowTable forwards every signal RunTable emits",
+      all(("signal " + s) in wt and ("on" + s[0].upper() + s[1:]) in wt
+          for s in ("openUrl", "toggleDetail", "detailRequested", "detailCancelled")))
+
+
+# Names QQuickItem already owns (Qt 6.12). Declaring one of them again in a
+# component that is an Item shadows the real thing: qmllint reports
+# "already exists in base type", and which one a binding reads is then a
+# question of where it is written.
+ITEM_MEMBERS = set("""
+activeFocus activeFocusOnTab anchors antialiasing baseline baselineOffset bottom
+children childrenRect clip containmentMask data enabled focus focusPolicy height
+horizontalCenter implicitHeight implicitWidth layer left objectName opacity palette
+parent resources right rotation scale smooth state states top transform
+transformOrigin transformOriginPoint transitions verticalCenter visible
+visibleChildren width x y z
+childAt contains ensurePolished forceActiveFocus grabToImage mapFromGlobal
+mapFromItem mapToGlobal mapToItem nextItemInFocusChain update
+""".split())
+
+shadowed = []
+for path in QML:
+    text = path.read_text()
+    base = re.search(r"^(\w+)\s*\{", text, re.M)
+    if not base or base.group(1) == "QtObject":
+        continue                       # not an Item: nothing of Item's to shadow
+    for m in re.finditer(r"^\s*(?:readonly\s+)?property\s+(?:alias\s+|[\w<>.]+\s+)(\w+)|"
+                         r"^\s*function\s+(\w+)", text, re.M):
+        name = m.group(1) or m.group(2)
+        if name in ITEM_MEMBERS:
+            shadowed.append("%s:%d declares '%s'" % (path.name, text[:m.start()].count("\n") + 1, name))
+
+check("nothing of ours shadows a name QQuickItem already has",
+      not shadowed, "\n      " + "\n      ".join(shadowed))
+
+# BarWidget hands the panel what it needs. A name it gets wrong, or a property
+# the panel declares readonly, fails silently at run time ("Cannot assign to
+# read-only property"), and the panel is left without it.
+widget = (REPO / "BarWidget.qml").read_text()
+panel = (REPO / "Panel.qml").read_text()
+writable = set(re.findall(r"^\s*property\s+(?:alias\s+|[\w<>.]+\s+)(\w+)", panel, re.M))
+readonly = set(re.findall(r"^\s*readonly\s+property\s+(?:alias\s+|[\w<>.]+\s+)(\w+)", panel, re.M))
+handed = sorted(set(re.findall(r"panelLoader\.item\.(\w+)\s*=(?!=)", widget)))
+check("the widget hands the panel something to work with", len(handed) >= 4, handed)
+for name in handed:
+    # Names the shell's own Panel declares (bar, settings, ...) cannot be
+    # checked from here; ours must at least be writable.
+    if name in writable or name in readonly:
+        check("the panel takes '%s' from the widget" % name, name not in readonly, "readonly")
+
+
+# Demo mode: while development.mockData is on, nothing the panel shows is live,
+# so the Configuration tab says so before anything the warning applies to.
+tab = panel.split("id: configTab", 1)[-1]
+banner = tab.find('objectName: "mockBanner"')
+providers = tab.find('text: "PROVIDERS"')
+check("the Configuration tab marks demo mode", banner >= 0)
+check("... only while mock data is on", "visible: configTab.mockMode" in tab)
+check("... and says so before the settings it applies to",
+      0 <= banner < providers, (banner, providers))
+
+
+# Opening and closing one job. The panel keeps what is open, because a refresh
+# rebuilds the lists; a job it has never heard of follows JobDetail's default.
+detail = (REPO / "JobDetail.qml").read_text()
+table = (REPO / "RunTable.qml").read_text()
+check("a job that failed opens by itself",
+      '_status(g && g.status) === "failed"' in detail)
+check("a closed job shows neither its tasks nor its message",
+      detail.count("grp.open ? root._arr(") == 2, detail.count("grp.open ? root._arr("))
+check("the job key names the run, so two runs do not share it",
+      'detailKey + "#" + index' in detail)
+# A job's stored state and its default can disagree, so the click says which
+# state it wants; flipping what is stored would get the first click wrong.
+check("the click carries the state the job should take",
+      "signal toggleGroup(string key, bool open)" in detail
+      and "root.toggleGroup(grp.key, !grp.open)" in detail)
+check("...the tables pass it on",
+      "signal toggleJob(string jobKey, bool open)" in table
+      and "onToggleGroup: function(key, open)" in table
+      and "signal toggleJob(string jobKey, bool open)" in wt
+      and "onToggleJob: function(key, open)" in wt)
+check("...and the panel stores it instead of flipping its own value",
+      "function toggleJob(key, open)" in panel and "next[key] = open === true" in panel)
+check("every table that shows job details can toggle one",
+      panel.count("openJobs: root.jobOpen") == 3
+      and panel.count("onToggleJob: function(key, open)") == 3,
+      (panel.count("openJobs: root.jobOpen"), panel.count("onToggleJob: function(key, open)")))
+
+# A step that has not started yet. Both backends report "pending"; it used to
+# fall through to "unknown", so "waiting its turn" looked like "no idea".
+icon = (REPO / "StatusIcon.qml").read_text()
+check("the icon knows a pending step", 'if (s === "pending") return "pending"' in icon)
+check("...draws it its own way", 'kind === "pending"' in icon)
+check("...and keeps it muted, like the other states that are not news",
+      'root.kind === "pending"' in icon)
+check("JobDetail passes 'pending' through instead of flattening it to unknown",
+      '"running", "pending", "cancelled"' in detail)
+for name in ("azure_devops", "job_detail"):
+    src = (REPO / "scripts" / (name + ".py")).read_text()
+    check("scripts/%s.py still reports it" % name, '"pending"' in src)
+
+# Opening one job or one step in the browser. The address is built and checked
+# by the backend; the panel checks it a second time before the browser sees it.
+check("a job and a step each have a link control",
+      'objectName: "jobLink"' in detail and 'objectName: "stepLink"' in detail)
+check("...and no link means no clickable icon", detail.count('active: root._url(') == 2)
+check("...the icon keeps its place either way, so the durations line up",
+      "readonly property real linkWidth" in detail and detail.count("root.linkWidth") == 4)
+# The row's own click area opens and closes the job, so it has to sit BELOW the
+# row: declared after it, it would swallow the clicks on the link icon.
+check("the job's click area is declared before its row, not over it",
+      detail.index('objectName: "jobToggle"') < detail.index("id: header"))
+check("the click travels to the host through the table's existing link path",
+      "signal openUrl(string url)" in detail
+      and "onOpenUrl: function(url) { root.openUrl(url) }" in table)
+
+finish()

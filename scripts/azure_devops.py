@@ -35,7 +35,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from provider_notice import make_notice  # noqa: E402  (fixed-text notices)
@@ -740,7 +740,29 @@ def _seconds(start: Any, finish: Any) -> int:
         return -1
 
 
-def parse_timeline(timeline: Any) -> list[dict]:
+GUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}"
+                    r"-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+
+def _logs_url(base: str, job_id: Any, task_id: Any = None) -> str:
+    """Address of one job's (or one task's) logs inside a build's page.
+
+    The identifiers come from the timeline, so each is required to look like
+    a GUID before it is put in a URL, and the whole address is validated
+    again afterwards.
+    """
+    if not base or not isinstance(job_id, str) or not GUID_RE.match(job_id):
+        return ""
+    url = base + "&j=" + job_id
+    if task_id is not None:
+        if not isinstance(task_id, str) or not GUID_RE.match(task_id):
+            return ""
+        url += "&t=" + task_id
+    return _validate_azure_url(url)
+
+
+def parse_timeline(timeline: Any, org: str = "", project: str = "",
+                   build_id: Any = 0) -> list[dict]:
     """Jobs (and their tasks) of one build, from its timeline.
 
     The timeline is a flat list of records; a Task's parentId is its Job.
@@ -751,6 +773,13 @@ def parse_timeline(timeline: Any) -> list[dict]:
         return []
     records = [r for r in records if isinstance(r, dict)]
     by_id = {r.get("id"): r for r in records if isinstance(r.get("id"), str)}
+
+    # Base of every link below. Without the three parts there are no links,
+    # and the panel simply shows no icon.
+    base = ""
+    if org and project and isinstance(build_id, int) and not isinstance(build_id, bool) and build_id > 0:
+        base = "%s/%s/_build/results?buildId=%d&view=logs" % (
+            org.rstrip("/"), quote(project, safe=""), build_id)
 
     def _order(r: dict) -> int:
         o = r.get("order")
@@ -778,6 +807,7 @@ def parse_timeline(timeline: Any) -> list[dict]:
                 "status":      _detail_status(t.get("state"), t.get("result")),
                 "durationSec": _seconds(t.get("startTime"), t.get("finishTime")),
                 "messages":    _issue_messages(t.get("issues")),
+                "url":         _logs_url(base, rec.get("id"), t.get("id")),
             })
         jobs.append({
             "name":        _text(rec.get("name"), 80) or "job",
@@ -786,6 +816,7 @@ def parse_timeline(timeline: Any) -> list[dict]:
             "durationSec": _seconds(rec.get("startTime"), rec.get("finishTime")),
             "messages":    _issue_messages(rec.get("issues")),
             "tasks":       tasks,
+            "url":         _logs_url(base, rec.get("id")),
         })
     return jobs
 
