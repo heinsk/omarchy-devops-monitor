@@ -400,11 +400,15 @@ Item {
         next[key] = value
         var order = _detailOrder.filter(function(x) { return x !== key })
         order.push(key)
+        var inFlight = []
         while (order.length > _maxDetailEntries) {
             var drop = order.shift()
-            if (drop !== _detailKey) delete next[drop]
+            // The request that is running keeps its place in the order: its answer
+            // still has to land, and dropping it here would leave it untracked.
+            if (drop === _detailKey) inFlight.push(drop)
+            else delete next[drop]
         }
-        _detailOrder = order
+        _detailOrder = inFlight.concat(order)
         jobDetails = next
     }
 
@@ -422,7 +426,14 @@ Item {
         var cur = jobDetails[key]
         if (cur && !force) return
         if (cur && cur.state === "loading") return
-        if (_detailQueue.length >= _maxDetailQueue) return
+        if (_detailQueue.length >= _maxDetailQueue) {
+            // Never leave the row waiting for an answer that was never asked for:
+            // without a record of its own it would show the spinner for good.
+            if (!cur || cur.state !== "done")
+                _setDetail(key, { state: "error", jobs: [],
+                                  error: "Busy with other rows. Close this row and open it again." })
+            return
+        }
 
         var cmd = ["/usr/bin/python3", root._pluginDir + "/scripts/job_detail.py"]
         var mock = !!(_config.development && _config.development.mockData)
@@ -445,6 +456,23 @@ Item {
         _setDetail(key, { state: "loading", jobs: [], error: "" })
         _detailQueue = _detailQueue.concat([{ key: key, cmd: cmd }])
         _pumpDetail()
+    }
+
+    // The row was closed: drop its request when it has not started yet, so a row
+    // nobody is looking at does not keep the rows behind it waiting. The request
+    // already running is left alone -- it is nearly done and its answer is kept.
+    function cancelJobDetail(key) {
+        if (typeof key !== "string" || key === "" || key === _detailKey) return
+        var kept = _detailQueue.filter(function(e) { return e.key !== key })
+        if (kept.length === _detailQueue.length) return
+        _detailQueue = kept
+        var cur = jobDetails[key]
+        if (!cur || cur.state !== "loading") return
+        var next = {}
+        for (var k in jobDetails) next[k] = jobDetails[k]
+        delete next[key]                      // opening the row again asks afresh
+        _detailOrder = _detailOrder.filter(function(x) { return x !== key })
+        jobDetails = next
     }
 
     function _pumpDetail() {
@@ -497,10 +525,13 @@ Item {
         }
     }
 
-    // A request that never ends must not block the ones behind it.
+    // A request that never ends must not block the ones behind it. The deadline
+    // is above the script's own worst case (job_detail.py: one 20 s call for the
+    // jobs and annotation lookups started within 40 s, so about 60 s), otherwise
+    // a slow but healthy answer would be reported as a timeout.
     Timer {
         id: detailWatchdog
-        interval: 60000
+        interval: 90000
         repeat: false
         onTriggered: {
             if (detailProcess.running) {

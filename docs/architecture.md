@@ -116,7 +116,8 @@
 - `RunTable` draws a titled table of pipelines, releases or workflows (one `RunRow` each, under a `RunHeader`); `WorkflowTable` uses it too
 - A row with details has a chevron; clicking the name emits `toggleDetail(openKey)`. `Panel.qml` keeps which rows are open (`detailOpen`) because the lists are rebuilt on every refresh
 - `JobDetail` shows the jobs (release stages) and tasks of the open row; the failing task is highlighted and `ErrorMessage` shows its message with a Copy icon. Everything is plain text, cleaned and bounded again in QML
-- For pipelines and workflows the table emits `detailRequested(key, spec, force)` and `Service.loadJobDetail()` answers in `Service.jobDetails[key]` (`loading` / `done` / `error`): one request at a time, a short queue, a 60 s watchdog and a cache of at most 40 entries. Releases need no request: their stages come with the refresh
+- For pipelines and workflows the table emits `detailRequested(key, spec, force)` and `Service.loadJobDetail()` answers in `Service.jobDetails[key]` (`loading` / `done` / `error`): one request at a time, a queue of at most 10, a 90 s watchdog and a cache of at most 40 entries. Releases need no request: their stages come with the refresh
+- A run that has ended is asked for once and then kept; one still running is asked for again each time the row is opened. Closing a row emits `detailCancelled(key)` and `Service.cancelJobDetail()` drops its request when it has not started, so a row nobody looks at does not hold the ones behind it. A request refused because the queue is full says so on the row instead of leaving it on the spinner
 
 ### `CollapseChevron.qml` / `ProviderSummary.qml` / `CollapseAllBar.qml`
 

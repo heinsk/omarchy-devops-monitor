@@ -435,6 +435,9 @@ Panel {
                                     onDetailRequested: function(key, spec, force) {
                                         if (root.service) root.service.loadJobDetail(key, spec, force)
                                     }
+                                    onDetailCancelled: function(key) {
+                                        if (root.service) root.service.cancelJobDetail(key)
+                                    }
                                 }
 
                                 RunTable {
@@ -763,6 +766,9 @@ Panel {
                                     onToggleDetail: function(key) { root.toggleDetail(key) }
                                     onDetailRequested: function(key, spec, force) {
                                         if (root.service) root.service.loadJobDetail(key, spec, force)
+                                    }
+                                    onDetailCancelled: function(key) {
+                                        if (root.service) root.service.cancelJobDetail(key)
                                     }
                                 }
                             }

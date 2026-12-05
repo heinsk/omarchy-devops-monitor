@@ -12,7 +12,9 @@ import qs.Commons
 // Releases bring their stages with the regular refresh. For pipelines and
 // workflows the jobs are asked for ONLY when a row is expanded: this table
 // emits detailRequested(dataKey, spec, force) and the host (Service.qml)
-// answers by filling `details[dataKey] = { state, jobs, error }`.
+// answers by filling `details[dataKey] = { state, jobs, error }`. A run that
+// has ended is asked for once (its jobs cannot change); closing a row emits
+// detailCancelled(dataKey) so a row nobody looks at stops holding the queue.
 //
 // What is open is kept by the host (`openKeys`), because the lists are
 // rebuilt on every refresh. `isTrusted(url)` is the host's link check: the
@@ -37,6 +39,7 @@ Column {
     signal openUrl(string url)
     signal toggleDetail(string openKey)
     signal detailRequested(string dataKey, var spec, bool force)
+    signal detailCancelled(string dataKey)
 
     // Lists reached through modelData are not always real JS arrays; they are
     // recognised by their length (see JobDetail.qml).
@@ -96,10 +99,15 @@ Column {
                 if (expanded && root.kind !== "release" && !record)
                     root.detailRequested(dataKey, spec(), false)
             }
+            // A run that has ended cannot change its jobs any more: it is asked
+            // for once and then kept. One still going is asked for again.
+            readonly property bool finished:
+                ["success", "failed", "cancelled", "skipped"].indexOf(String(it.status || "")) >= 0
+
             onExpandedChanged: {
-                // Opened by the user: always ask again (a running job moves on).
-                if (_ready && expanded && root.kind !== "release")
-                    root.detailRequested(dataKey, spec(), true)
+                if (!_ready || root.kind === "release") return
+                if (expanded) root.detailRequested(dataKey, spec(), !finished)
+                else root.detailCancelled(dataKey)
             }
 
             RunRow {
