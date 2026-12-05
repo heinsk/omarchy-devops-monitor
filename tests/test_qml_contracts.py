@@ -181,4 +181,17 @@ check("every table that shows job details can toggle one",
       and panel.count("onToggleJob: function(key, open)") == 3,
       (panel.count("openJobs: root.jobOpen"), panel.count("onToggleJob: function(key, open)")))
 
+# A step that has not started yet. Both backends report "pending"; it used to
+# fall through to "unknown", so "waiting its turn" looked like "no idea".
+icon = (REPO / "StatusIcon.qml").read_text()
+check("the icon knows a pending step", 'if (s === "pending") return "pending"' in icon)
+check("...draws it its own way", 'kind === "pending"' in icon)
+check("...and keeps it muted, like the other states that are not news",
+      'root.kind === "pending"' in icon)
+check("JobDetail passes 'pending' through instead of flattening it to unknown",
+      '"running", "pending", "cancelled"' in detail)
+for name in ("azure_devops", "job_detail"):
+    src = (REPO / "scripts" / (name + ".py")).read_text()
+    check("scripts/%s.py still reports it" % name, '"pending"' in src)
+
 finish()

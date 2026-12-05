@@ -66,7 +66,7 @@ Rectangle {
     }
 
     function _status(s) {
-        return ["success", "failed", "running", "cancelled", "skipped"].indexOf(s) >= 0 ? s : "unknown"
+        return ["success", "failed", "running", "pending", "cancelled", "skipped"].indexOf(s) >= 0 ? s : "unknown"
     }
 
     width: parent ? parent.width : 0

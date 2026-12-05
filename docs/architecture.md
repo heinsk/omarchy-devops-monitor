@@ -92,7 +92,7 @@
 
 ### `StatusIcon.qml` / `StatusBadge.qml`
 
-- `StatusIcon` draws a state as a Canvas icon (one shape per state); `StatusBadge` is the icon plus an optional text label, used by every table
+- `StatusIcon` draws a state as a Canvas icon (one shape per state): success, failed, running, warning, pending (waiting its turn), cancelled, skipped, unknown, and none. `StatusBadge` is the icon plus an optional text label, used by every table
 
 ### `BranchLabel.qml`
 
