@@ -1,6 +1,6 @@
 {
   "providers": {
-    "azureDevOps": true,
+    "azureDevOps": false,
     "kubernetes": false,
     "github": false
   },

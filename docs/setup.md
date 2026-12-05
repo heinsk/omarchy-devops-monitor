@@ -16,7 +16,9 @@ omarchy-restart-shell
 
 ## 2. Configure
 
-Create or edit `~/.config/omarchy/plugins/io.github.heinsk.devops-monitor/config.json`:
+Create or edit `~/.config/omarchy/plugins/io.github.heinsk.devops-monitor/config.json`.
+Nothing is enabled after installing, so turn on only the providers whose CLI you
+have; the steps below cover each one:
 
 ```json
 {
@@ -39,7 +41,10 @@ Create or edit `~/.config/omarchy/plugins/io.github.heinsk.devops-monitor/config
 }
 ```
 
-## 3. Connect Azure DevOps
+## 3. Connect Azure DevOps (optional)
+
+No provider is on after installing: turn on the ones you use. Skip this step
+if you do not watch Azure Pipelines.
 
 ### Install Azure CLI
 

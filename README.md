@@ -234,7 +234,12 @@ Multiple projects and organizations are supported — add more entries to `targe
 
 ## Requirements
 
-### Azure DevOps
+The plugin itself needs nothing beyond Omarchy, and it installs and runs with
+the standard command. No provider is enabled out of the box: the panel opens
+and says so. Each provider you turn on reads the CLI you already use for it,
+so install only the one you want and enable it in the Configuration tab.
+
+### Azure DevOps (optional)
 
 The plugin reads your existing Azure CLI session: it needs the Azure CLI (`az`) with its `azure-devops` extension, and you must be signed in with `az login`. It never stores credentials. Installation and sign-in steps are in [`docs/setup.md`](docs/setup.md#3-connect-azure-devops).
 
