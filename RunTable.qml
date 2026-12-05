@@ -32,6 +32,7 @@ Column {
     property var items: []
     property var details: ({})
     property var openKeys: ({})
+    property var openJobs: ({})          // which jobs are open, kept by the host
     property var isTrusted: function(url) { return false }
     property color textColor: "white"
     property var fontFamily: Style.font.family
@@ -40,6 +41,7 @@ Column {
     signal toggleDetail(string openKey)
     signal detailRequested(string dataKey, var spec, bool force)
     signal detailCancelled(string dataKey)
+    signal toggleJob(string jobKey, bool open)
 
     // Lists reached through modelData are not always real JS arrays; they are
     // recognised by their length (see JobDetail.qml).
@@ -133,6 +135,9 @@ Column {
 
             JobDetail {
                 visible: cell.expanded
+                detailKey: cell.dataKey
+                openGroups: root.openJobs
+                onToggleGroup: function(key, open) { root.toggleJob(key, open) }
                 x: Style.space(16)
                 width: root.width - Style.space(16)
                 loadState: root.kind === "release" ? "done" : (cell.record ? cell.record.state : "loading")

@@ -26,6 +26,18 @@ Panel {
         next[key] = !next[key]
         detailOpen = next
     }
+    // Which jobs are open inside an expanded row (key -> true/false). Kept
+    // here for the same reason, and left out of config.json like the rest of
+    // this state. A job missing from the map follows JobDetail's default:
+    // a failed job is open, the rest are closed.
+    property var jobOpen: ({})
+    function toggleJob(key, open) {
+        var next = {}
+        for (var k in jobOpen) next[k] = jobOpen[k]
+        next[key] = open === true
+        jobOpen = next
+    }
+
     // Which provider cards are collapsed on the Status tab (name -> true).
     // Memory only, on purpose: saving it would rewrite config.json on every
     // click, and Omarchy reloads the plugin whenever a file in its folder changes.
@@ -431,6 +443,7 @@ Panel {
                                     items: modelData.pipelineList || []
                                     details: root.service ? root.service.jobDetails : ({})
                                     openKeys: root.detailOpen
+                                    openJobs: root.jobOpen
                                     isTrusted: keyCatcher.isTrustedAzureUrl
                                     textColor: root.barForeground
                                     fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
@@ -442,6 +455,7 @@ Panel {
                                     onDetailCancelled: function(key) {
                                         if (root.service) root.service.cancelJobDetail(key)
                                     }
+                                    onToggleJob: function(key, open) { root.toggleJob(key, open) }
                                 }
 
                                 RunTable {
@@ -452,11 +466,13 @@ Panel {
                                     scope: "az|" + (modelData.organization || "") + "|" + (modelData.project || "")
                                     items: modelData.releaseList || []
                                     openKeys: root.detailOpen
+                                    openJobs: root.jobOpen
                                     isTrusted: keyCatcher.isTrustedAzureUrl
                                     textColor: root.barForeground
                                     fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
                                     onOpenUrl: function(url) { keyCatcher.openAzureUrl(url) }
                                     onToggleDetail: function(key) { root.toggleDetail(key) }
+                                    onToggleJob: function(key, open) { root.toggleJob(key, open) }
                                 }
                             }
                         }
@@ -763,6 +779,7 @@ Panel {
                                     repoData: modelData
                                     details: root.service ? root.service.jobDetails : ({})
                                     openKeys: root.detailOpen
+                                    openJobs: root.jobOpen
                                     isTrusted: keyCatcher.isTrustedGithubUrl
                                     textColor: root.barForeground
                                     fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
@@ -774,6 +791,7 @@ Panel {
                                     onDetailCancelled: function(key) {
                                         if (root.service) root.service.cancelJobDetail(key)
                                     }
+                                    onToggleJob: function(key, open) { root.toggleJob(key, open) }
                                 }
                             }
                         }

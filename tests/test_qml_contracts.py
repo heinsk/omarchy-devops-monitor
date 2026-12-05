@@ -153,4 +153,32 @@ check("... only while mock data is on", "visible: configTab.mockMode" in tab)
 check("... and says so before the settings it applies to",
       0 <= banner < providers, (banner, providers))
 
+
+# Opening and closing one job. The panel keeps what is open, because a refresh
+# rebuilds the lists; a job it has never heard of follows JobDetail's default.
+detail = (REPO / "JobDetail.qml").read_text()
+table = (REPO / "RunTable.qml").read_text()
+check("a job that failed opens by itself",
+      '_status(g && g.status) === "failed"' in detail)
+check("a closed job shows neither its tasks nor its message",
+      detail.count("grp.open ? root._arr(") == 2, detail.count("grp.open ? root._arr("))
+check("the job key names the run, so two runs do not share it",
+      'detailKey + "#" + index' in detail)
+# A job's stored state and its default can disagree, so the click says which
+# state it wants; flipping what is stored would get the first click wrong.
+check("the click carries the state the job should take",
+      "signal toggleGroup(string key, bool open)" in detail
+      and "root.toggleGroup(grp.key, !grp.open)" in detail)
+check("...the tables pass it on",
+      "signal toggleJob(string jobKey, bool open)" in table
+      and "onToggleGroup: function(key, open)" in table
+      and "signal toggleJob(string jobKey, bool open)" in wt
+      and "onToggleJob: function(key, open)" in wt)
+check("...and the panel stores it instead of flipping its own value",
+      "function toggleJob(key, open)" in panel and "next[key] = open === true" in panel)
+check("every table that shows job details can toggle one",
+      panel.count("openJobs: root.jobOpen") == 3
+      and panel.count("onToggleJob: function(key, open)") == 3,
+      (panel.count("openJobs: root.jobOpen"), panel.count("onToggleJob: function(key, open)")))
+
 finish()
