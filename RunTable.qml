@@ -138,6 +138,7 @@ Column {
                 detailKey: cell.dataKey
                 openGroups: root.openJobs
                 onToggleGroup: function(key, open) { root.toggleJob(key, open) }
+                onOpenUrl: function(url) { root.openUrl(url) }
                 x: Style.space(16)
                 width: root.width - Style.space(16)
                 loadState: root.kind === "release" ? "done" : (cell.record ? cell.record.state : "loading")

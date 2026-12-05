@@ -31,6 +31,21 @@ Rectangle {
     // so flipping what is stored would get the first click wrong.
     signal toggleGroup(string key, bool open)
 
+    // Asks the host to open a job's or a step's own page. The address comes
+    // from the backend, which builds and checks it; the host checks it again
+    // before handing it to the browser.
+    signal openUrl(string url)
+
+    // Width kept for the link icon, so every duration lines up whether or not
+    // a job or step has a page of its own.
+    readonly property real linkWidth: Style.space(16) + Style.space(8)
+
+    // The address the backend built for this job or step, if any.
+    function _url(item) {
+        var u = item && item.url
+        return (typeof u === "string" && u.length > 0 && u.length <= 300) ? u : ""
+    }
+
     function groupKey(index, g) {
         return detailKey + "#" + index + "#" + _clip(g && g.name, 120)
     }
@@ -127,6 +142,14 @@ Rectangle {
                     width: parent.width
                     height: header.implicitHeight
 
+                    MouseArea {
+                        objectName: "jobToggle"
+                        anchors.fill: parent
+                        enabled: grp.hasContent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.toggleGroup(grp.key, !grp.open)
+                    }
+
                     Row {
                         id: header
                         width: parent.width
@@ -152,7 +175,7 @@ Rectangle {
                             textFormat: Text.PlainText
                             text: root._clip((grp.g.stage ? grp.g.stage + " · " : "") + (grp.g.name || ""), 120)
                             width: parent.width - Style.space(10) - Style.space(13)
-                                   - durText.width - Style.space(6) * 3
+                                   - durText.width - root.linkWidth - Style.space(6) * 4
                             elide: Text.ElideRight
                             color: root.textColor
                             opacity: grp.g.status === "failed" ? 1.0 : 0.85
@@ -167,14 +190,14 @@ Rectangle {
                             font.family: root.fontFamily; font.pixelSize: Style.font.caption
                             anchors.verticalCenter: parent.verticalCenter
                         }
-                    }
-
-                    MouseArea {
-                        objectName: "jobToggle"
-                        anchors.fill: parent
-                        enabled: grp.hasContent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.toggleGroup(grp.key, !grp.open)
+                        LinkIcon {
+                            objectName: "jobLink"
+                            width: root.linkWidth
+                            active: root._url(grp.g) !== ""
+                            mutedColor: root.textColor
+                            anchors.verticalCenter: parent.verticalCenter
+                            onClicked: root.openUrl(root._url(grp.g))
+                        }
                     }
                 }
 
@@ -219,7 +242,8 @@ Rectangle {
                                     objectName: "taskName"
                                     textFormat: Text.PlainText
                                     text: root._clip(tk.t.name, 100)
-                                    width: parent.width - Style.space(11) - Style.space(6) - taskDur.width - Style.space(6)
+                                    width: parent.width - Style.space(11) - taskDur.width
+                                           - root.linkWidth - Style.space(6) * 3
                                     elide: Text.ElideRight
                                     color: tk.t.status === "failed" ? "#e05050" : root.textColor
                                     opacity: tk.t.status === "failed" ? 1.0 : 0.7
@@ -233,6 +257,14 @@ Rectangle {
                                     color: root.textColor; opacity: 0.45
                                     font.family: root.fontFamily; font.pixelSize: Style.font.caption
                                     anchors.verticalCenter: parent.verticalCenter
+                                }
+                                LinkIcon {
+                                    objectName: "stepLink"
+                                    width: root.linkWidth
+                                    active: root._url(tk.t) !== ""
+                                    mutedColor: root.textColor
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    onClicked: root.openUrl(root._url(tk.t))
                                 }
                             }
                         }

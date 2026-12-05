@@ -194,4 +194,19 @@ for name in ("azure_devops", "job_detail"):
     src = (REPO / "scripts" / (name + ".py")).read_text()
     check("scripts/%s.py still reports it" % name, '"pending"' in src)
 
+# Opening one job or one step in the browser. The address is built and checked
+# by the backend; the panel checks it a second time before the browser sees it.
+check("a job and a step each have a link control",
+      'objectName: "jobLink"' in detail and 'objectName: "stepLink"' in detail)
+check("...and no link means no clickable icon", detail.count('active: root._url(') == 2)
+check("...the icon keeps its place either way, so the durations line up",
+      "readonly property real linkWidth" in detail and detail.count("root.linkWidth") == 4)
+# The row's own click area opens and closes the job, so it has to sit BELOW the
+# row: declared after it, it would swallow the clicks on the link icon.
+check("the job's click area is declared before its row, not over it",
+      detail.index('objectName: "jobToggle"') < detail.index("id: header"))
+check("the click travels to the host through the table's existing link path",
+      "signal openUrl(string url)" in detail
+      and "onOpenUrl: function(url) { root.openUrl(url) }" in table)
+
 finish()

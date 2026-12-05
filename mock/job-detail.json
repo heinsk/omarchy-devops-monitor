@@ -12,15 +12,18 @@
             "name": "Checkout",
             "status": "success",
             "durationSec": 4,
-            "messages": []
+            "messages": [],
+            "url": "https://dev.azure.com/my-org/my-project/_build/results?buildId=1001&view=logs&j=00000001-0000-4000-8000-000000000001&t=00000101-0000-4000-8000-000000000101"
           },
           {
             "name": "Compile",
             "status": "success",
             "durationSec": 120,
-            "messages": []
+            "messages": [],
+            "url": "https://dev.azure.com/my-org/my-project/_build/results?buildId=1001&view=logs&j=00000001-0000-4000-8000-000000000001&t=00000102-0000-4000-8000-000000000102"
           }
-        ]
+        ],
+        "url": "https://dev.azure.com/my-org/my-project/_build/results?buildId=1001&view=logs&j=00000001-0000-4000-8000-000000000001"
       }
     ],
     "203": [
@@ -35,21 +38,25 @@
             "name": "Checkout",
             "status": "success",
             "durationSec": 4,
-            "messages": []
+            "messages": [],
+            "url": "https://dev.azure.com/my-org/my-project/_build/results?buildId=203&view=logs&j=00000001-0000-4000-8000-000000000001&t=00000101-0000-4000-8000-000000000101"
           },
           {
             "name": "Restore packages",
             "status": "success",
             "durationSec": 41,
-            "messages": []
+            "messages": [],
+            "url": "https://dev.azure.com/my-org/my-project/_build/results?buildId=203&view=logs&j=00000001-0000-4000-8000-000000000001&t=00000102-0000-4000-8000-000000000102"
           },
           {
             "name": "Compile",
             "status": "success",
             "durationSec": 120,
-            "messages": []
+            "messages": [],
+            "url": "https://dev.azure.com/my-org/my-project/_build/results?buildId=203&view=logs&j=00000001-0000-4000-8000-000000000001&t=00000103-0000-4000-8000-000000000103"
           }
-        ]
+        ],
+        "url": "https://dev.azure.com/my-org/my-project/_build/results?buildId=203&view=logs&j=00000001-0000-4000-8000-000000000001"
       },
       {
         "name": "Test",
@@ -64,15 +71,18 @@
             "durationSec": 240,
             "messages": [
               "Process completed with exit code 1. 3 tests failed: LoginFormTests.ValidatesEmail"
-            ]
+            ],
+            "url": "https://dev.azure.com/my-org/my-project/_build/results?buildId=203&view=logs&j=00000002-0000-4000-8000-000000000002&t=00000201-0000-4000-8000-000000000201"
           },
           {
             "name": "Publish results",
             "status": "success",
             "durationSec": 3,
-            "messages": []
+            "messages": [],
+            "url": "https://dev.azure.com/my-org/my-project/_build/results?buildId=203&view=logs&j=00000002-0000-4000-8000-000000000002&t=00000202-0000-4000-8000-000000000202"
           }
-        ]
+        ],
+        "url": "https://dev.azure.com/my-org/my-project/_build/results?buildId=203&view=logs&j=00000002-0000-4000-8000-000000000002"
       },
       {
         "name": "Package",
@@ -80,7 +90,8 @@
         "status": "skipped",
         "durationSec": -1,
         "messages": [],
-        "tasks": []
+        "tasks": [],
+        "url": "https://dev.azure.com/my-org/my-project/_build/results?buildId=203&view=logs&j=00000003-0000-4000-8000-000000000003"
       }
     ],
     "201": [
@@ -95,9 +106,11 @@
             "name": "Checkout",
             "status": "success",
             "durationSec": 4,
-            "messages": []
+            "messages": [],
+            "url": "https://dev.azure.com/my-org/my-project/_build/results?buildId=201&view=logs&j=00000001-0000-4000-8000-000000000001&t=00000101-0000-4000-8000-000000000101"
           }
-        ]
+        ],
+        "url": "https://dev.azure.com/my-org/my-project/_build/results?buildId=201&view=logs&j=00000001-0000-4000-8000-000000000001"
       },
       {
         "name": "Lint",
@@ -110,9 +123,11 @@
             "name": "Run linter",
             "status": "running",
             "durationSec": -1,
-            "messages": []
+            "messages": [],
+            "url": "https://dev.azure.com/my-org/my-project/_build/results?buildId=201&view=logs&j=00000002-0000-4000-8000-000000000002&t=00000201-0000-4000-8000-000000000201"
           }
-        ]
+        ],
+        "url": "https://dev.azure.com/my-org/my-project/_build/results?buildId=201&view=logs&j=00000002-0000-4000-8000-000000000002"
       }
     ]
   },
@@ -129,15 +144,18 @@
             "name": "Checkout",
             "status": "success",
             "durationSec": 3,
-            "messages": []
+            "messages": [],
+            "url": "https://github.com/my-org/web-app/actions/runs/2002/job/401#step:1:1"
           },
           {
             "name": "Build",
             "status": "success",
             "durationSec": 100,
-            "messages": []
+            "messages": [],
+            "url": "https://github.com/my-org/web-app/actions/runs/2002/job/401#step:2:1"
           }
-        ]
+        ],
+        "url": "https://github.com/my-org/web-app/actions/runs/2002/job/401"
       }
     ],
     "1002": [
@@ -154,15 +172,18 @@
             "name": "Set up Python",
             "status": "success",
             "durationSec": 6,
-            "messages": []
+            "messages": [],
+            "url": "https://github.com/my-org/web-app/actions/runs/1002/job/401#step:1:1"
           },
           {
             "name": "Run test suite",
             "status": "failed",
             "durationSec": 52,
-            "messages": []
+            "messages": [],
+            "url": "https://github.com/my-org/web-app/actions/runs/1002/job/401#step:2:1"
           }
-        ]
+        ],
+        "url": "https://github.com/my-org/web-app/actions/runs/1002/job/401"
       },
       {
         "name": "qml-lint",
@@ -175,15 +196,18 @@
             "name": "Checkout",
             "status": "success",
             "durationSec": 3,
-            "messages": []
+            "messages": [],
+            "url": "https://github.com/my-org/web-app/actions/runs/1002/job/402#step:1:1"
           },
           {
             "name": "Lint QML",
             "status": "success",
             "durationSec": 31,
-            "messages": []
+            "messages": [],
+            "url": "https://github.com/my-org/web-app/actions/runs/1002/job/402#step:2:1"
           }
-        ]
+        ],
+        "url": "https://github.com/my-org/web-app/actions/runs/1002/job/402"
       }
     ]
   }
