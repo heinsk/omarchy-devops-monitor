@@ -117,7 +117,7 @@ rc, out, err = sb.run("read_config.py")
 check("a config.json that is a symlink to a regular file can still be READ", rc == 0 and json.loads(out) == {"providers": {"github": False}}, err)
 rc, out, err = sb.run("write_config.py", "github", "true")
 check("...but is never WRITTEN through", rc != 0 and "symlink" in err and real.read_text() == '{"providers": {"github": false}}', err)
-rc, out, err = sb.run("config_edit.py", "apply", '{"github": {"repos": ["a/b"]}}')
+rc, out, err = sb.run("config_edit.py", "apply", '{"github": {"repos": ["a/b"]}}', "0" * 64)
 check("...also by the settings editor", rc != 0 and real.read_text() == '{"providers": {"github": false}}', out + err)
 sb.file.unlink(); os.mkfifo(sb.file)
 rc, out, err = sb.run("read_config.py")
@@ -154,7 +154,7 @@ try:
     check("reading an existing config needs no lock: it works while another writer holds it",
           rc == 0 and json.loads(out) == {"providers": {"github": True}} and time.monotonic() - t0 < 3, (rc, err))
     t0 = time.monotonic()
-    rc, out, err = sb.run("config_edit.py", "apply", '{"github": {"repos": ["a/b"]}}')
+    rc, out, err = sb.run("config_edit.py", "apply", '{"github": {"repos": ["a/b"]}}', "0" * 64)
     took = time.monotonic() - t0
     check("a write gives up with a clear 'busy' message instead of hanging", rc != 0 and "busy" in out, (out, err))
     check("... after about the lock timeout (well under 5 s)", took < 4, took)
@@ -166,7 +166,8 @@ try:
     check("a first run (file missing) also gives up with 'busy' instead of hanging", rc != 0 and "busy" in err, (out, err))
 finally:
     holder.kill(); holder.wait()
-rc, out, err = sb.run("config_edit.py", "apply", '{"github": {"repos": ["a/b"]}}')
+rc, out, err = sb.run("config_edit.py", "preview", '{"github": {"repos": ["a/b"]}}')
+rc, out, err = sb.run("config_edit.py", "apply", '{"github": {"repos": ["a/b"]}}', json.loads(out)["base"])
 check("once the other writer is gone, writing works again", rc == 0, (out, err))
 sb.cleanup()
 finish()

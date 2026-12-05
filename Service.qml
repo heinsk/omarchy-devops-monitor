@@ -516,7 +516,12 @@ Item {
     //   previewConfigEdit(changes)  -> config_edit.py preview: checks every value and
     //                                  returns the lines that would change; writes NOTHING
     //   applyConfigEdit()           -> config_edit.py apply: checks again, keeps
-    //                                  config.json.bak and writes ONCE
+    //                                  config.json.bak and writes ONCE -- and only if
+    //                                  config.json is still exactly what the preview
+    //                                  showed (the preview's "base" fingerprint is sent
+    //                                  back; the script compares it under its lock). If it
+    //                                  changed meanwhile, nothing is written and the
+    //                                  person has to review again.
     // One write per confirmation on purpose: the config file is outside the plugin
     // folder, so saving does not reload the plugin, but it is still a single, reviewed
     // change. `changes` is passed as ONE argument (no shell); the script is the
@@ -528,6 +533,7 @@ Item {
     property string editError: ""           // plain-text reason when editState is "error"
     property var kubeContexts: ({ state: "idle", names: [], current: "", error: "" })  // idle|loading|ready|error
     property var _editPending: null
+    property string _editBase: ""           // fingerprint of the config.json the review is about
     property string _editMode: ""           // "preview" | "apply"
     property string _editOut: ""
     property string _editErr: ""
@@ -568,6 +574,11 @@ Item {
 
     function _startEdit(mode, changes) {
         if (editProcess.running) return
+        if (mode === "apply" && !/^[0-9a-f]{64}$/.test(_editBase)) {
+            editState = "error"
+            editError = "There is no review to save. Review the changes again."
+            return
+        }
         var arg = _changesArg(changes)
         if (arg === "") {
             editState = "error"
@@ -581,7 +592,9 @@ Item {
         editErrors = ({})
         editError = ""
         editState = mode === "preview" ? "previewing" : "saving"
-        editProcess.command = ["/usr/bin/python3", root._pluginDir + "/scripts/config_edit.py", mode, arg]
+        var cmd = ["/usr/bin/python3", root._pluginDir + "/scripts/config_edit.py", mode, arg]
+        if (mode === "apply") cmd.push(_editBase)
+        editProcess.command = cmd
         editProcess.running = true
         editWatchdog.restart()
     }
@@ -590,6 +603,7 @@ Item {
     //             kubernetes: { contexts, allContexts, namespaces, excludeNamespaces } }
     function previewConfigEdit(changes) {
         _editPending = changes
+        _editBase = ""
         _startEdit("preview", changes)
     }
 
@@ -601,6 +615,7 @@ Item {
     function resetConfigEdit() {
         if (editProcess.running) return
         _editPending = null
+        _editBase = ""
         editState = "idle"
         editErrors = ({})
         editError = ""
@@ -657,6 +672,8 @@ Item {
                 return
             }
             if (obj.ok !== true) {
+                // The file changed after the preview (obj.stale): that review is void.
+                if (obj.stale === true) { root._editPending = null; root._editBase = "" }
                 if (obj.errors && typeof obj.errors.length === "number") {
                     root.editErrors = root._cleanErrors(obj.errors)
                     root.editState = "invalid"
@@ -667,6 +684,13 @@ Item {
                 return
             }
             if (mode === "preview") {
+                var base = String(obj.base || "")
+                if (!/^[0-9a-f]{64}$/.test(base)) {
+                    root.editError = "The preview did not say which file it is about"
+                    root.editState = "error"
+                    return
+                }
+                root._editBase = base
                 root.editPreview = {
                     changed: obj.changed === true,
                     reformat: obj.reformat === true,
@@ -676,6 +700,7 @@ Item {
                 root.editState = obj.changed === true ? "review" : "nochange"
             } else {
                 root._editPending = null
+                root._editBase = ""
                 root.editState = "saved"
                 // The settings changed: read them again and refresh every provider.
                 root.refresh()
