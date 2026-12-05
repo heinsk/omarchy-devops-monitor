@@ -851,6 +851,50 @@ Panel {
                         }
                     }
 
+                    // Mock data: nothing on the Status tab is live while this is
+                    // on, so it is said first, before anything it applies to.
+                    SectionCard {
+                        objectName: "mockBanner"
+                        visible: configTab.mockMode
+                        tint: "#f0c040"
+                        spacing: Style.space(4)
+
+                        Row {
+                            width: parent.width
+                            spacing: Style.space(8)
+
+                            Text {
+                                text: "⚠"
+                                textFormat: Text.PlainText
+                                color: "#f0c040"
+                                font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                                font.pixelSize: Style.font.body
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            Text {
+                                text: "DEMO MODE — MOCK DATA"
+                                textFormat: Text.PlainText
+                                color: "#f0c040"
+                                font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                                font.pixelSize: Style.font.caption
+                                font.bold: true
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                        }
+
+                        Text {
+                            text: "Every provider answers from mock/*.json. Nothing shown is live. "
+                                + "Set development.mockData to false in config.json to go back."
+                            textFormat: Text.PlainText
+                            color: root.barForeground
+                            opacity: 0.8
+                            width: parent.width
+                            wrapMode: Text.WordWrap
+                            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                            font.pixelSize: Style.font.body
+                        }
+                    }
+
                     // Providers
                     SectionCard {
                         tint: root.barForeground
@@ -1438,28 +1482,6 @@ Panel {
                                 opacity: 0.8
                                 anchors.verticalCenter: parent.verticalCenter
                             }
-                        }
-                    }
-
-                    // Mock mode warning
-                    Row {
-                        visible: configTab.mockMode
-                        spacing: Style.space(8)
-                        leftPadding: Style.space(8)
-
-                        Text {
-                            text: "⚠"
-                            color: "#f0c040"
-                            font.family: root.bar ? root.bar.fontFamily : Style.font.family
-                            font.pixelSize: Style.font.body
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-                        Text {
-                            text: "Mock data mode is active"
-                            color: "#f0c040"
-                            font.family: root.bar ? root.bar.fontFamily : Style.font.family
-                            font.pixelSize: Style.font.body
-                            anchors.verticalCenter: parent.verticalCenter
                         }
                     }
 

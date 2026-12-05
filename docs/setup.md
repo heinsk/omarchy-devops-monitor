@@ -338,6 +338,10 @@ The bar shows the pipeline icon with a status dot. Click to open the panel.
 "development": { "mockData": true }
 ```
 
+While this is on, the Configuration tab opens with a "DEMO MODE — MOCK DATA"
+card: every provider answers from `mock/*.json`, so nothing the panel shows is
+live. The card is gone as soon as `mockData` is back to `false`.
+
 Test scripts directly:
 
 ```bash

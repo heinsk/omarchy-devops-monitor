@@ -142,4 +142,15 @@ for name in handed:
     if name in writable or name in readonly:
         check("the panel takes '%s' from the widget" % name, name not in readonly, "readonly")
 
+
+# Demo mode: while development.mockData is on, nothing the panel shows is live,
+# so the Configuration tab says so before anything the warning applies to.
+tab = panel.split("id: configTab", 1)[-1]
+banner = tab.find('objectName: "mockBanner"')
+providers = tab.find('text: "PROVIDERS"')
+check("the Configuration tab marks demo mode", banner >= 0)
+check("... only while mock data is on", "visible: configTab.mockMode" in tab)
+check("... and says so before the settings it applies to",
+      0 <= banner < providers, (banner, providers))
+
 finish()
