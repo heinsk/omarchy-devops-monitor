@@ -119,7 +119,7 @@ Click the name of a pipeline, release or workflow (the ▸ chevron) to expand it
 Click the header of a provider card (Azure DevOps, Kubernetes, GitHub Actions) to collapse it or open it again; the ▾ / ▸ triangle shows the state. A collapsed card keeps a **one-line summary**, for example `● Warning  2 repos  ◔ 1 running  ✖ 1 failed`, plus its Silence control and refresh icon. If the provider could not read anything, the summary says why (for example the notice title or the error text). **Collapse all** and **Expand all** appear above the cards when two or more providers are on.
 
 - Collapsing only hides the card. The data keeps refreshing and desktop alerts keep working.
-- The state is kept while the panel is running and is **not saved**: after Omarchy restarts or the plugin reloads, every card starts open. This is on purpose: saving it would mean writing the settings file on every click.
+- The state is kept while the panel is running and is **not saved**: after Omarchy restarts or the plugin reloads, every card starts open. This is on purpose: saving it would rewrite `config.json` on every click, and Omarchy reloads the plugin whenever a file in its folder changes.
 
 Kubernetes clusters use their own columns: **Cluster**, **Status** (`Healthy` / `Warning` / `Offline`), **Nodes**, **Pods** and **Deployments** ready.
 
@@ -127,7 +127,7 @@ Kubernetes clusters use their own columns: **Cluster**, **Status** (`Healthy` / 
 
 - **Needs attention** appears under a cluster when something is not healthy. It names the node, pod or deployment, its namespace, the reason (`CrashLoopBackOff`, `ImagePullBackOff`, `OOMKilled`, `Evicted`, `Pending`, `NotReady`, a node under memory/disk pressure, ...) and the restart count. Failed items are red, items that are not ready yet are yellow.
 - **Pods by namespace** is collapsed by default and shows how many namespaces have problems. Click it to see only the namespaces with problems; **Show all** opens the full list (problems first) in a fixed-height area with its own scroll, so a cluster with dozens of namespaces never makes the panel grow.
-- To watch only some namespaces, set `kubernetes.namespaces` (include) and/or `kubernetes.excludeNamespaces` (exclude; wins over include) with **Edit settings** on the Configuration tab (or in `config.json`). The Configuration tab shows the active filter.
+- To watch only some namespaces, set `kubernetes.namespaces` (include) and/or `kubernetes.excludeNamespaces` (exclude; wins over include) in `config.json`. The Configuration tab shows the active filter.
 
 ### Notices: what to do next
 
@@ -164,25 +164,6 @@ Each provider refreshes on its own timer, set by `refresh.azureDevOps` / `refres
 
 On the **Configuration** tab, use the switch next to a provider to enable or disable it. The choice is saved to `providers.<name>` in `config.json` (only that one value is changed). If `config.json` is a symlink the panel will not write to it and shows an error instead — edit the file manually in that case.
 
-### Edit settings
-
-On the **Configuration** tab, **Edit settings** lets you change, without opening a file:
-
-- the **Azure DevOps targets** (organization URL + project),
-- the **GitHub repositories** (`owner/repo`),
-- the **Kubernetes contexts** (click the ones `kubectl` lists, or tick *Use all contexts*) and the **included / excluded namespaces** (type one and press Enter),
-- **Use mock data** (`development.mockData`; the Configuration tab always shows whether it is On or Off in its **Development** card): the providers show the sample data of the `mock/` folder and never call `az`, `kubectl` or `gh`. Useful to try the panel; turn it off to see your real services.
-
-How it works:
-
-- One row per item: **+ Add** adds a row and **×** removes it. You can type or paste (Ctrl+V, Shift+Insert or middle click); a paste that is too long, empty or not one plain line is refused and the box says why.
-- You edit a **draft**. The form checks the shape of what you typed; **Review & save** sends the draft to the same checks the providers use, so a saved value is never rejected later, and the problem is shown under the box.
-- **Review & save** shows the exact lines of `config.json` that will change. Nothing is written until you press **Save**, and then the file is written **once**. The previous content is kept as `config.json.bak`.
-- Everything else in `config.json` (refresh intervals, notifications, `development`, your own keys) is kept as it is. The file is re-saved with standard formatting (2-space JSON).
-- The panel refuses to write (and says why) when `config.json` is a symlink, is not valid JSON, is larger than 256 KB or is not a regular file; edit it by hand in that case.
-- Refresh intervals, `development.mockError` and the other advanced options are not editable from the panel yet.
-- Testing the connection to a service is not part of this version.
-
 ---
 
 ## Installation
@@ -203,15 +184,7 @@ omarchy-restart-shell
 
 ## Configuration
 
-`~/.config/io.github.heinsk.devops-monitor/config.json` (or `$XDG_CONFIG_HOME/io.github.heinsk.devops-monitor/config.json` when `XDG_CONFIG_HOME` is an absolute path)
-
-Since **0.3.8** the settings live in your own config folder, not in the plugin folder. The **Configuration** tab shows the exact path and **Open config.json in terminal** opens it. Silences stay in `~/.local/state/io.github.heinsk.devops-monitor/state.json`.
-
-**Migration (automatic, once):** the first time 0.3.8 runs and the file above does not exist, it is created as a byte-for-byte **copy** of the `config.json` of the plugin folder (or a minimal file with every provider off when there is none). The old file is never changed or deleted, and **after that it is ignored**: edit the new one. If the old file is not valid JSON it is not copied and the panel says so. If the config folder cannot be created, the panel shows an error instead of reading the old file.
-
-If an update of the plugin replaced your old `config.json` before 0.3.8 ran, there is nothing to copy: set your targets again with **Edit settings**.
-
-Why a separate folder: Omarchy reloads a plugin whenever a file inside its folder changes, so every save from the panel would have reloaded it. The file in your config folder is not inside the plugin folder, so saving is not expected to reload the plugin (not yet confirmed on every Omarchy version; if you see a reload when saving, please open an issue).
+`~/.config/omarchy/plugins/io.github.heinsk.devops-monitor/config.json`
 
 ```json
 {
@@ -276,7 +249,7 @@ Uses the official GitHub CLI (`gh`) that you already have logged in; no token is
 ### Optional tools
 
 - `notify-send` (package `libnotify`) — desktop alerts. Without it the alerts are disabled and the Configuration tab says so.
-- `wl-copy` and `wl-paste` (package `wl-clipboard`) and `timeout` (coreutils) — `wl-copy` for the Copy buttons (setup notices, the Copy URL icon and the error messages; without it the button shows "No wl-copy"); `wl-paste` and `timeout` for pasting into the settings editor (without them a paste says "Paste is not available"; typing still works).
+- `wl-copy` (package `wl-clipboard`) — the Copy buttons (setup notices, the Copy URL icon and the error messages). Without it the button shows "No wl-copy".
 
 ---
 
@@ -329,7 +302,7 @@ They cover the three provider scripts with test doubles for `az`, `kubectl` and 
 - All subprocess output is treated as untrusted input.
 - Cluster data is read in bounded pieces: Kubernetes lists are fetched page by page (`kubectl get --raw`, 50 objects per request), each page is size-capped, every object is reduced to a few short fields as soon as it arrives, and the `kubectl` process runs with a 1 GiB memory limit. A cluster with huge annotations cannot make the plugin (or `kubectl`) exhaust memory.
 - Links are opened in the browser only after two checks (the script and the panel): HTTPS, a real Azure DevOps host or `github.com`, no user information (`https://dev.azure.com:443@evil.com/` is refused), no spaces or control characters. Names and messages from the services are reduced to printable text (no control, zero-width or bidirectional-override characters) before they are shown or sent in a notification.
-- Desktop alerts are opt-in (`notifications.enabled`), are sent with `notify-send` as an argument array (no shell) and their text is cleaned first. Silences are the only thing the plugin stores outside its config: a small private file (`state.json`, mode 0600, in a 0700 folder) in `$XDG_STATE_HOME`; it holds provider names and times only. Pasting into the settings editor does not use Qt's own paste (it reads the whole clipboard before a box can apply its limit). `scripts/clipboard_read.py` reads one plain line with `wl-paste` through `timeout`, in its own session, for at most 2 seconds and a few bytes more than the box allows, kills everything it started when it ends (also when it is told to stop), and refuses text that is too long or is not one plain line instead of cutting or cleaning it. Copy buttons (setup commands, run links, error messages) put text on the clipboard with `wl-copy` and nothing in the panel runs the copied text; a link is copied only if it passes the same check as the Open link icon. Job details are read on demand with GET-only requests (`scripts/job_detail.py`).
+- Desktop alerts are opt-in (`notifications.enabled`), are sent with `notify-send` as an argument array (no shell) and their text is cleaned first. Silences are the only thing the plugin stores outside its config: a small private file (`state.json`, mode 0600, in a 0700 folder) in `$XDG_STATE_HOME`; it holds provider names and times only. Copy buttons (setup commands, run links, error messages) put text on the clipboard with `wl-copy` and nothing in the panel runs the copied text; a link is copied only if it passes the same check as the Open link icon. Job details are read on demand with GET-only requests (`scripts/job_detail.py`).
 - Scripts run with your user permissions — review the code before installing.
 
 ---
