@@ -22,6 +22,7 @@ Column {
     signal openUrl(string url)
     signal toggleDetail(string openKey)
     signal detailRequested(string dataKey, var spec, bool force)
+    signal detailCancelled(string dataKey)
 
     readonly property var _items: (repoData && repoData.pipelineList) || []
     readonly property bool _hasError: !!repoData && repoData.status === "offline"
@@ -84,5 +85,6 @@ Column {
         onOpenUrl: function(url) { root.openUrl(url) }
         onToggleDetail: function(key) { root.toggleDetail(key) }
         onDetailRequested: function(key, spec, force) { root.detailRequested(key, spec, force) }
+        onDetailCancelled: function(key) { root.detailCancelled(key) }
     }
 }

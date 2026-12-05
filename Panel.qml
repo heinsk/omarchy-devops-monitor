@@ -62,7 +62,11 @@ Panel {
         return false
     }
 
-    readonly property var service: hostWidget ? hostWidget.children[0] : null
+    // Handed over by BarWidget.injectPanel(), which owns the Service. It used
+    // to be read as hostWidget.children[0]: the widget's first child is not
+    // ours to count on, and the property being readonly made BarWidget's own
+    // assignment fail.
+    property var service: null
 
     KeyboardPanel {
         id: panel
