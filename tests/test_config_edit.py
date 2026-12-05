@@ -29,13 +29,23 @@ def put(obj=BASE, text=None):
     os.chmod(cfg, 0o600)
 
 
-def edit(cmd, changes):
-    arg = changes if isinstance(changes, str) else json.dumps(changes)
-    p = subprocess.run([sys.executable, str(SCRIPTS / "config_edit.py"), cmd, arg], capture_output=True, text=True, env=ENV)
+def run_edit(*args):
+    p = subprocess.run([sys.executable, str(SCRIPTS / "config_edit.py"), *args], capture_output=True, text=True, env=ENV)
     try:
         return p.returncode, json.loads(p.stdout)
     except ValueError:
         return p.returncode, {"raw": p.stdout, "err": p.stderr}
+
+
+def edit(cmd, changes, base=None):
+    """Like the panel: apply is always preceded by a preview of the same file, whose "base" it sends."""
+    arg = changes if isinstance(changes, str) else json.dumps(changes)
+    if cmd == "apply":
+        if base is None:
+            rc, pj = run_edit("preview", arg)
+            base = pj.get("base", "0" * 64)       # invalid changes have no base; apply refuses them first anyway
+        return run_edit("apply", arg, base)
+    return run_edit(cmd, arg)
 
 
 def errs(changes):
@@ -147,6 +157,86 @@ rc, j = edit("apply", {"development": {"mockData": False}})
 check("mockData false is not added to a config that never had it", rc == 0 and not j["changed"] and json.loads(cfg.read_text()) == {"x": 1}, j)
 rc, j = edit("apply", {"development": {"mockData": True}})
 check("mockData true creates the development section", rc == 0 and json.loads(cfg.read_text()) == {"x": 1, "development": {"mockData": True}}, j)
+
+# ── the review is of ONE exact file: apply refuses if config.json changed after the preview ──
+import hashlib, time
+put()
+rc, pj = edit("preview", {"github": {"repos": ["a/b"]}})
+check("preview returns the fingerprint (sha256) of the exact bytes of config.json", pj.get("base") == hashlib.sha256(cfg.read_bytes()).hexdigest(), pj.get("base"))
+rc, pj2 = edit("preview", {"github": {"repos": ["z/z"]}})
+check("the fingerprint does not depend on the changes asked for", pj2.get("base") == pj.get("base"))
+rc, pj3 = edit("preview", {"github": {"repos": ["my-org/old"]}})
+check("a preview with nothing to change also returns it", pj3.get("base") == pj.get("base") and not pj3["changed"])
+
+# The reviewer's scenario: the draft carries every key of its sections, the preview shows only
+# the repository change, then a provider setting (kubernetes.namespaces) changes outside the editor.
+put()
+DRAFT = {"github": {"repos": ["a/b"]},
+         "kubernetes": {"contexts": [], "allContexts": False, "namespaces": [], "excludeNamespaces": []}}
+rc, pj = edit("preview", DRAFT)
+check("(setup) the preview shows only the repository change", pj["changed"] and not any("namespaces" in l["s"] for l in pj["diff"]), pj["diff"])
+reviewed = cfg.read_bytes()
+outside = json.loads(reviewed); outside["kubernetes"]["namespaces"] = ["external"]
+cfg.write_text(json.dumps(outside, indent=2) + "\n")
+changed_outside = cfg.read_bytes()
+rc, j = run_edit("apply", json.dumps(DRAFT), pj["base"])
+check("apply REFUSES: the config changed after the preview", rc != 0 and j.get("ok") is False and j.get("stale") is True, j)
+check("...with a clear message", "Review the changes again" in j.get("error", ""), j)
+check("...and writes NOTHING: config.json is byte for byte what the other change left", cfg.read_bytes() == changed_outside)
+check("...and creates no .bak", not bak.exists())
+check("...so the outside change to kubernetes.namespaces is still there", json.loads(cfg.read_text())["kubernetes"]["namespaces"] == ["external"])
+rc, pj2 = edit("preview", DRAFT)
+check("a new preview now shows that the namespaces would be reset (nothing hidden)", any("external" in l["s"] and l["t"] == "-" for l in pj2["diff"]), pj2["diff"])
+check("...and has a new fingerprint", pj2["base"] != pj["base"] and pj2["base"] == hashlib.sha256(cfg.read_bytes()).hexdigest())
+rc, j = run_edit("apply", json.dumps(DRAFT), pj2["base"])
+check("apply with the new preview's fingerprint writes", rc == 0 and j == {"ok": True, "changed": True} and bak.read_bytes() == changed_outside, j)
+
+# Any difference counts, even one that changes no value.
+put()
+rc, pj = edit("preview", {"github": {"repos": ["a/b"]}})
+cfg.write_text(cfg.read_text() + "\n")
+before = cfg.read_bytes()
+rc, j = run_edit("apply", json.dumps({"github": {"repos": ["a/b"]}}), pj["base"])
+check("a whitespace-only change after the preview also needs a new review", rc != 0 and j.get("stale") is True and cfg.read_bytes() == before and not bak.exists(), j)
+rc, j = run_edit("apply", json.dumps({"github": {"repos": ["my-org/old"]}}), pj["base"])
+check("...even when the draft would change nothing", rc != 0 and j.get("stale") is True, j)
+
+# The comparison is made UNDER THE LOCK, on the bytes that would be replaced: another writer
+# that changes the file while this one waits for the lock is noticed.
+put()
+rc, pj = edit("preview", {"github": {"repos": ["a/b"]}})
+holder_code = (
+    "import fcntl, os, sys, time, json\n"
+    "d = os.open(%r, os.O_RDONLY | os.O_DIRECTORY)\n"
+    "fcntl.flock(d, fcntl.LOCK_EX)\n"
+    "print('locked', flush=True)\n"
+    "time.sleep(0.8)\n"
+    "c = json.load(open(%r)); c['kubernetes']['namespaces'] = ['written-while-locked']\n"
+    "open(%r, 'w').write(json.dumps(c, indent=2) + '\\n')\n"
+    "os.close(d)\n") % (str(cdir), str(cfg), str(cfg))
+holder = subprocess.Popen([sys.executable, "-c", holder_code], stdout=subprocess.PIPE, text=True)
+try:
+    check("(setup) another writer holds the lock", holder.stdout.readline().strip() == "locked")
+    rc, j = run_edit("apply", json.dumps({"github": {"repos": ["a/b"]}}), pj["base"])
+finally:
+    holder.wait()
+check("apply waits for the lock and then refuses: the file changed while it waited", rc != 0 and j.get("stale") is True, j)
+check("...and the other writer's change is intact", json.loads(cfg.read_text())["kubernetes"]["namespaces"] == ["written-while-locked"] and not bak.exists())
+
+# No fingerprint, or a malformed one: nothing is written.
+put()
+before = cfg.read_bytes()
+for label, args in (("an empty one", ("",)), ("a short one", ("ab" * 31,)), ("uppercase hex", (("AB" * 32),)), ("a wrong one", ("0" * 64,)),
+                    ("text", ("latest",)), ("a path", ("../../etc/passwd",))):
+    rc, j = run_edit("apply", json.dumps({"github": {"repos": ["a/b"]}}), *args)
+    check("apply with %s fingerprint is refused and writes nothing" % label, rc != 0 and j.get("ok") is False and cfg.read_bytes() == before and not bak.exists(), j)
+rc, j = run_edit("apply", json.dumps({"github": {"repos": ["a/b"]}}))
+check("the old form (no fingerprint at all) is refused", rc != 0 and cfg.read_bytes() == before and not bak.exists(), j)
+rc, j = edit("preview", {"github": {"repos": ["a/b"]}})
+rc, j2 = run_edit("apply", json.dumps({"github": {"repos": ["a/b"]}}), j["base"], "extra")
+check("extra arguments are refused", rc != 0 and cfg.read_bytes() == before, j2)
+rc, j = run_edit("apply", json.dumps({"github": {"repos": ["not valid"]}}), "0" * 64)
+check("invalid values are reported as such (errors), before the fingerprint is looked at", rc != 0 and "errors" in j and j["errors"], j)
 
 # ── refusals leave everything alone ──────────────────────────────────────────
 for label, text in (("invalid JSON", "{ not json"), ("a root that is not an object", "[1, 2]"), ("a section that is not an object", '{"github": "x"}')):

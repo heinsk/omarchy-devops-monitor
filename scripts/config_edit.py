@@ -5,7 +5,10 @@ Edit the plugin's settings from the panel: Azure DevOps targets, GitHub
 repositories, Kubernetes contexts and namespaces, and development.mockData. Nothing else can be written.
 
     config_edit.py preview '<changes JSON>'   validate and show what would change; writes NOTHING
-    config_edit.py apply   '<changes JSON>'   validate again, keep config.json.bak, write once
+    config_edit.py apply   '<changes JSON>' BASE
+                                              validate again, keep config.json.bak, write once --
+                                              only if config.json is still exactly what the
+                                              preview showed (BASE is the preview's "base")
     config_edit.py contexts                   list the kubectl contexts (read-only)
 
 The changes are ONE JSON argument (at most 16 KB), any subset of:
@@ -23,12 +26,13 @@ of config.json that are not listed above (refresh, notifications, development.mo
 your own) are kept exactly as they are.
 
 Output (one JSON object on stdout):
-    preview: { "ok": true, "changed": bool, "reformat": bool, "truncated": bool,
+    preview: { "ok": true, "changed": bool, "reformat": bool, "truncated": bool, "base": "<sha256 hex>",
                "diff": [ { "t": "+" | "-" | " ", "s": "line" } ] }
     apply:   { "ok": true, "changed": bool }
     contexts:{ "ok": true, "contexts": [str], "current": str }
     errors:  { "ok": false, "errors": [ { "field": "azureDevOps.targets.1.project", "message": "..." } ] }
              { "ok": false, "error": "short plain-text reason" }
+             { "ok": false, "stale": true, "error": "..." }   config.json changed since the preview: review again
 
 The file is rewritten with standard formatting (2-space JSON, same key order).
 Where the file lives, the safety rules and the migration are in config_store.py.
@@ -37,6 +41,7 @@ from __future__ import annotations
 
 import copy
 import difflib
+import hashlib
 import json
 import re
 import sys
@@ -52,6 +57,7 @@ import github_actions as gh  # noqa: E402
 import kubernetes as k8s  # noqa: E402  (imported last: its signal handler kills kubectl)
 
 MAX_ARG_BYTES   = 16 * 1024
+BASE_RE = re.compile(r"^[0-9a-f]{64}$")
 MAX_DIFF_LINES  = 120
 MAX_CONTEXT_LIST = 100
 CONTEXT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@=+,~#-]{0,252}$")
@@ -223,6 +229,15 @@ def _canonical(cfg: dict) -> str:
     return json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
 
 
+class StaleConfig(ConfigError):
+    """config.json is not what the preview showed."""
+
+
+def fingerprint(raw: bytes) -> str:
+    """Identifies the exact bytes of config.json that a preview was computed from."""
+    return hashlib.sha256(raw).hexdigest()
+
+
 def build(cfg: dict, clean: dict) -> dict:
     """A copy of CFG with the clean changes applied. Defaults that were never set stay unset."""
     new = copy.deepcopy(cfg)
@@ -286,15 +301,21 @@ def preview(arg: str) -> int:
     diff, truncated = _diff(old_text, new_text) if changed else ([], False)
     return emit({"ok": True, "changed": changed,
                  "reformat": raw.decode("utf-8", errors="replace") != old_text,
-                 "truncated": truncated, "diff": diff})
+                 "truncated": truncated, "diff": diff, "base": fingerprint(raw)})
 
 
-def apply(arg: str) -> int:
+def apply(arg: str, base: str) -> int:
     clean, errors = _load_changes(arg)
     if errors:
         return emit({"ok": False, "errors": errors})
+    if not BASE_RE.match(base):
+        raise StaleConfig("There is no review to save. Review the changes again.")
 
     def transform(raw: bytes):
+        # Runs under the config folder's lock, on the bytes that would be replaced: what
+        # is written is exactly what the person confirmed, or nothing.
+        if fingerprint(raw) != base:
+            raise StaleConfig("config.json changed since the preview. Review the changes again.")
         cur = _parse(raw)
         new = build(cur, clean)
         # Nothing to change: write nothing (no new .bak, no reload), even if the
@@ -317,11 +338,14 @@ def main(argv: list[str]) -> int:
     try:
         if len(argv) == 3 and argv[1] == "preview":
             return preview(argv[2])
-        if len(argv) == 3 and argv[1] == "apply":
-            return apply(argv[2])
+        if len(argv) == 4 and argv[1] == "apply":
+            return apply(argv[2], argv[3])
         if len(argv) == 2 and argv[1] == "contexts":
             return contexts()
-        return fail("usage: config_edit.py preview|apply '<changes JSON>' | contexts")
+        return fail("usage: config_edit.py preview '<changes JSON>' | apply '<changes JSON>' BASE | contexts")
+    except StaleConfig as exc:
+        print(json.dumps({"ok": False, "stale": True, "error": _CONTROL.sub(" ", str(exc))[:200]}))
+        return 1
     except ConfigError as exc:
         return fail(str(exc))
     except Exception:

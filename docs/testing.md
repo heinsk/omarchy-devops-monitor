@@ -191,6 +191,7 @@ Restart the plugin: every card starts open again (the state is not saved).
 9. **Open config.json in terminal** opens the new path (shown under the link).
 10. Paste (needs `wl-paste` and `timeout`): copy a short text, click a box and press Ctrl+V, Shift+Insert, or middle-click for the selection; it is inserted (over a selection, it replaces it). Copy something longer than the box allows, or two lines, or nothing: the box stays unchanged and says "Too long to paste", "Paste one plain line" or "Nothing to paste". Typing never needs them. Afterwards check there is no leftover process: `pgrep -a wl-paste` must print nothing.
 11. Oversized config: make a `config.json` with 25 `repos` entries; **Edit settings** must say "cannot edit here" and show no form (edit the file by hand, then reopen).
+12. Changed after the review: press **Review & save**, edit `config.json` by hand (for example add a namespace) and save the file, then press **Save**. The editor says the config changed since the preview and writes nothing; go **Back**, press Review again: the new diff now shows the difference.
 
 ## 5. Pre-commit checklist
 
@@ -207,7 +208,7 @@ Restart the plugin: every card starts open again (the state is not saved).
 [ ] Open link opens the browser; Copy URL copies the link
 [ ] Expanding a failed row shows its jobs, tasks and error message
 [ ] About tab shows the summary and the animation; it stops when leaving the tab
-[ ] Edit settings: invalid values are marked, Review shows the diff, Save writes once and keeps config.json.bak
+[ ] Edit settings: invalid values are marked, Review shows the diff, Save writes once and keeps config.json.bak; if config.json is edited by hand between Review and Save, Save refuses ("changed since the preview") and nothing is written
 [ ] Open config.json opens ~/.config/io.github.heinsk.devops-monitor/config.json
 [ ] Clicking a provider header collapses it and shows its summary; refresh and Silence do not collapse it
 [ ] Failed pipeline shows red status

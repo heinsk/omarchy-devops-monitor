@@ -81,4 +81,10 @@ calls = set(re.findall(r"service\.(\w+)\(", CODE))
 check("the editor only calls these Service functions", calls == {"resetConfigEdit", "loadKubeContexts", "previewConfigEdit", "applyConfigEdit"}, calls)
 check("applyConfigEdit is called once, from save()", len(re.findall(r"applyConfigEdit\(", CODE)) == 1 and "function save() { if (service) service.applyConfigEdit() }" in CODE)
 check("Save is only offered in the review state", re.search(r'objectName: "confirmSave"\s+visible: root.editState === "review"', CODE) is not None)
+
+# 6. Save is bound to the reviewed file: Service sends the preview's fingerprint with apply.
+SERVICE = (REPO / "Service.qml").read_text()
+check("Service sends the preview's fingerprint with apply", 'if (mode === "apply") cmd.push(_editBase)' in SERVICE)
+check("Service refuses to apply without a well-formed fingerprint", '/^[0-9a-f]{64}$/.test(_editBase)' in SERVICE)
+check("Service keeps the fingerprint only from a preview and forgets it after a stale answer", "root._editBase = base" in SERVICE and "if (obj.stale === true) { root._editPending = null; root._editBase = \"\" }" in SERVICE)
 finish()
