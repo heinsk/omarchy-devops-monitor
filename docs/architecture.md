@@ -84,7 +84,7 @@
 ### `scripts/github_actions.py`
 
 - Accepts `--repo OWNER/REPO` (repeatable, max 20, validated against a strict pattern) plus `--mock` / `--mock-error`
-- Finds `gh` in the trusted `PATH`, then a few per-user locations (`~/.local/bin`, mise), or uses `github.ghPath`; the file must be owned by you and not world-writable
+- Finds `gh` in the trusted `PATH`, then a few per-user locations (`~/.local/bin`, mise), or uses `github.ghPath`; the file must be owned by you or root, and neither it nor any folder above it may be writable by group or others
 - Runs `gh run list --repo OWNER/REPO --json ...` per repository (no shell, absolute path, trusted `PATH`, output and time limits)
 - Groups runs by workflow, keeps the latest run and the previous finished result; only `https://github.com/` links are kept
 - `cancelled` / `skipped` runs are not counted as failures

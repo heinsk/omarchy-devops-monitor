@@ -214,9 +214,9 @@ If `command -v gh` prints a path somewhere else, set it explicitly:
 "github": { "ghPath": "/home/you/.local/share/mise/installs/gh/latest/gh_2.102.0_linux_amd64/bin/gh" }
 ```
 
-`ghPath` must be an absolute path to an executable you own that is not
-world-writable (and not in a world-writable folder); otherwise the panel
-says so instead of running it. Pin a path without a version number when your
+`ghPath` must be an absolute path to an executable you own (or root owns) that
+neither your group nor anyone else can write to, in folders that only you or
+root can change; otherwise the panel says so instead of running it. Pin a path without a version number when your
 installer offers one, so upgrades do not break it.
 
 ### Enable in config
@@ -259,7 +259,7 @@ repository's last 30 runs) are shown.
 | Symptom | Fix |
 |---------|-----|
 | `gh CLI not found — install github-cli` | Install `github-cli`, or if you already have `gh` elsewhere (mise, Homebrew) set `github.ghPath` — see above |
-| `github.ghPath is not a usable gh executable` | Use an absolute path to an executable you own, not world-writable |
+| `github.ghPath is not a usable gh executable` | Use an absolute path to an executable you own, with no group or world write permission, in folders only you or root can change |
 | `Not logged in to GitHub — run: gh auth login` | Run `gh auth login` for `github.com` |
 | `Invalid repository ...` | Use the `owner/repo` form, e.g. `my-org/web-app` |
 | `Too many repositories configured (...) — max is 20` | Shorten the `repos` list (the panel itself only passes the first 20) |
