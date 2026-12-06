@@ -202,8 +202,22 @@ for name in ("azure_devops", "job_detail"):
 check("a job and a step each have a link control",
       'objectName: "jobLink"' in detail and 'objectName: "stepLink"' in detail)
 check("...and no link means no clickable icon", detail.count('active: root._url(') == 2)
-check("...the icon keeps its place either way, so the durations line up",
-      "readonly property real linkWidth" in detail and detail.count("root.linkWidth") == 4)
+check("...the icon sits in a Link cell of its own, so nothing shifts when a row has no link",
+      detail.count("width: root._linkCol") == 2
+      and "width: root._linkCol - Style.space(4)" in detail
+      and detail.count("anchors.horizontalCenter: parent.horizontalCenter") == 2)
+
+# A job's time belongs under the table's Time heading, not beside its link.
+check("a job and a step each put their time in the Time column",
+      detail.count("width: root._timeW") == 2
+      and 'objectName: "jobTime"' in detail and 'objectName: "taskTime"' in detail)
+check("...measured with the table's own column shares",
+      all(x in detail for x in ("width * 0.46", "width * 0.17", "width * 0.11", "width * 0.15")))
+check("...which are the ones RunHeader draws the headings with",
+      all(x in (REPO / "ui" / "RunHeader.qml").read_text()
+          for x in ("_w * 0.46", "_w * 0.17", "_w * 0.11", "_w * 0.15")))
+check("...and a step's name gives back its own indent, so the columns stay in line",
+      "root._nameW(Style.space(23))" in detail and "root._nameW(0)" in detail)
 # The row's own click area opens and closes the job, so it has to sit BELOW the
 # row: declared after it, it would swallow the clicks on the link icon.
 check("the job's click area is declared before its row, not over it",

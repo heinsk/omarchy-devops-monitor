@@ -40,6 +40,21 @@ Rectangle {
     // a job or step has a page of its own.
     readonly property real linkWidth: Style.space(16) + Style.space(8)
 
+    // The columns of the table this block sits in (the shares are RunHeader's:
+    // Name 46%, Status 17%, Last 11%, Time 11%, Link 15%). RunTable gives this
+    // block exactly the width the header measures its columns against, and the
+    // Column inside is inset by Style.space(8), which the Name and Link cells
+    // give back. So a job's time falls under the Time heading instead of
+    // floating beside its link. Status and Last stay empty: a job's state is
+    // already the icon beside its name.
+    readonly property real _statusW: width * 0.17
+    readonly property real _lastW: width * 0.11
+    readonly property real _timeW: width * 0.11
+    readonly property real _linkCol: width * 0.15 - Style.space(8)
+    function _nameW(indent) {
+        return Math.max(Style.space(40), width * 0.46 - Style.space(8) - indent)
+    }
+
     // The address the backend built for this job or step, if any.
     function _url(item) {
         var u = item && item.url
@@ -153,50 +168,65 @@ Rectangle {
                     Row {
                         id: header
                         width: parent.width
-                        spacing: Style.space(6)
-                        CollapseChevron {
-                            objectName: "jobChevron"
-                            open: grp.open
-                            tint: root.textColor
-                            // Kept in the layout when there is nothing to open,
-                            // so every job name starts at the same place.
-                            opacity: grp.hasContent ? 0.6 : 0
+                        spacing: 0
+
+                        Row {                                   // Name
+                            width: root._nameW(0)
+                            spacing: Style.space(6)
                             anchors.verticalCenter: parent.verticalCenter
+                            CollapseChevron {
+                                objectName: "jobChevron"
+                                open: grp.open
+                                tint: root.textColor
+                                // Kept in the layout when there is nothing to
+                                // open, so every job name starts in line.
+                                opacity: grp.hasContent ? 0.6 : 0
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            StatusIcon {
+                                status: root._status(grp.g.status)
+                                size: Style.space(13)
+                                mutedColor: root.textColor
+                                animate: false
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            Text {
+                                objectName: "groupName"
+                                textFormat: Text.PlainText
+                                text: root._clip((grp.g.stage ? grp.g.stage + " · " : "") + (grp.g.name || ""), 120)
+                                width: parent.width - Style.space(10) - Style.space(13) - Style.space(6) * 2
+                                elide: Text.ElideRight
+                                color: root.textColor
+                                opacity: grp.g.status === "failed" ? 1.0 : 0.85
+                                font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
                         }
-                        StatusIcon {
-                            status: root._status(grp.g.status)
-                            size: Style.space(13)
-                            mutedColor: root.textColor
-                            animate: false
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-                        Text {
-                            objectName: "groupName"
-                            textFormat: Text.PlainText
-                            text: root._clip((grp.g.stage ? grp.g.stage + " · " : "") + (grp.g.name || ""), 120)
-                            width: parent.width - Style.space(10) - Style.space(13)
-                                   - durText.width - root.linkWidth - Style.space(6) * 4
-                            elide: Text.ElideRight
-                            color: root.textColor
-                            opacity: grp.g.status === "failed" ? 1.0 : 0.85
-                            font.family: root.fontFamily; font.pixelSize: Style.font.caption; font.bold: true
-                            anchors.verticalCenter: parent.verticalCenter
-                        }
-                        Text {
-                            id: durText
+                        Item { width: root._statusW; height: 1 }    // Status
+                        Item { width: root._lastW; height: 1 }      // Last
+                        Text {                                      // Time
+                            objectName: "jobTime"
+                            width: root._timeW
                             textFormat: Text.PlainText
                             text: root.duration(grp.g.durationSec)
                             color: root.textColor; opacity: 0.55
+                            elide: Text.ElideRight
                             font.family: root.fontFamily; font.pixelSize: Style.font.caption
                             anchors.verticalCenter: parent.verticalCenter
                         }
-                        LinkIcon {
-                            objectName: "jobLink"
-                            width: root.linkWidth
-                            active: root._url(grp.g) !== ""
-                            mutedColor: root.textColor
+                        Item {                                      // Link
+                            width: root._linkCol
+                            height: jobLink.height
                             anchors.verticalCenter: parent.verticalCenter
-                            onClicked: root.openUrl(root._url(grp.g))
+                            LinkIcon {
+                                id: jobLink
+                                objectName: "jobLink"
+                                width: root.linkWidth
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                active: root._url(grp.g) !== ""
+                                mutedColor: root.textColor
+                                onClicked: root.openUrl(root._url(grp.g))
+                            }
                         }
                     }
                 }
@@ -230,41 +260,59 @@ Rectangle {
                                 x: Style.space(4)
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: parent.width - Style.space(8)
-                                spacing: Style.space(6)
-                                StatusIcon {
-                                    status: root._status(tk.t.status)
-                                    size: Style.space(11)
-                                    mutedColor: root.textColor
-                                    animate: false
+                                spacing: 0
+
+                                Row {                               // Name
+                                    // Indented by the step's own inset
+                                    // (19 + 4), so the cells after it stay in
+                                    // line with the job's and the table's.
+                                    width: root._nameW(Style.space(23))
+                                    spacing: Style.space(6)
                                     anchors.verticalCenter: parent.verticalCenter
+                                    StatusIcon {
+                                        status: root._status(tk.t.status)
+                                        size: Style.space(11)
+                                        mutedColor: root.textColor
+                                        animate: false
+                                        anchors.verticalCenter: parent.verticalCenter
+                                    }
+                                    Text {
+                                        objectName: "taskName"
+                                        textFormat: Text.PlainText
+                                        text: root._clip(tk.t.name, 100)
+                                        width: parent.width - Style.space(11) - Style.space(6)
+                                        elide: Text.ElideRight
+                                        color: tk.t.status === "failed" ? "#e05050" : root.textColor
+                                        opacity: tk.t.status === "failed" ? 1.0 : 0.7
+                                        font.family: root.fontFamily; font.pixelSize: Style.font.caption
+                                        anchors.verticalCenter: parent.verticalCenter
+                                    }
                                 }
-                                Text {
-                                    objectName: "taskName"
-                                    textFormat: Text.PlainText
-                                    text: root._clip(tk.t.name, 100)
-                                    width: parent.width - Style.space(11) - taskDur.width
-                                           - root.linkWidth - Style.space(6) * 3
-                                    elide: Text.ElideRight
-                                    color: tk.t.status === "failed" ? "#e05050" : root.textColor
-                                    opacity: tk.t.status === "failed" ? 1.0 : 0.7
-                                    font.family: root.fontFamily; font.pixelSize: Style.font.caption
-                                    anchors.verticalCenter: parent.verticalCenter
-                                }
-                                Text {
-                                    id: taskDur
+                                Item { width: root._statusW; height: 1 }   // Status
+                                Item { width: root._lastW; height: 1 }     // Last
+                                Text {                                     // Time
+                                    objectName: "taskTime"
+                                    width: root._timeW
                                     textFormat: Text.PlainText
                                     text: root.duration(tk.t.durationSec)
                                     color: root.textColor; opacity: 0.45
+                                    elide: Text.ElideRight
                                     font.family: root.fontFamily; font.pixelSize: Style.font.caption
                                     anchors.verticalCenter: parent.verticalCenter
                                 }
-                                LinkIcon {
-                                    objectName: "stepLink"
-                                    width: root.linkWidth
-                                    active: root._url(tk.t) !== ""
-                                    mutedColor: root.textColor
+                                Item {                                     // Link
+                                    width: root._linkCol - Style.space(4)
+                                    height: stepLink.height
                                     anchors.verticalCenter: parent.verticalCenter
-                                    onClicked: root.openUrl(root._url(tk.t))
+                                    LinkIcon {
+                                        id: stepLink
+                                        objectName: "stepLink"
+                                        width: root.linkWidth
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        active: root._url(tk.t) !== ""
+                                        mutedColor: root.textColor
+                                        onClicked: root.openUrl(root._url(tk.t))
+                                    }
                                 }
                             }
                         }
