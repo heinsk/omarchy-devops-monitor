@@ -10,7 +10,7 @@ Panel {
     manageIpc: false
 
     // Keep in sync with the "version" field in manifest.json on every release.
-    readonly property string pluginVersion: "0.3.8"
+    readonly property string pluginVersion: "0.3.9"
 
     // Open / show-all state of each cluster's "Pods by namespace" section.
     // Kept here (not in the delegates) because the cluster list is rebuilt on
@@ -1674,6 +1674,38 @@ Panel {
                                     anchors.verticalCenter: parent.verticalCenter
                                 }
                             }
+                        }
+                    }
+
+                    // No launcher on this machine: say where the file is,
+                    // rather than leave the tab with nothing. No icon and no
+                    // button, because there is nothing here to click.
+                    Column {
+                        objectName: "configPathFallback"
+                        visible: !!root.service && root.service.editorLauncher === ""
+                        width: parent.width
+                        spacing: Style.space(4)
+                        topPadding: Style.space(6)
+                        leftPadding: Style.space(8)
+
+                        Text {
+                            text: "Edit this file with your own editor:"
+                            textFormat: Text.PlainText
+                            color: root.barForeground
+                            opacity: 0.55
+                            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                            font.pixelSize: Style.font.caption
+                        }
+                        Text {
+                            objectName: "configPath"
+                            text: root.service ? root.service._pluginDir + "/config.json" : ""
+                            textFormat: Text.PlainText
+                            color: root.barForeground
+                            opacity: 0.85
+                            width: parent.width - Style.space(16)
+                            wrapMode: Text.WrapAnywhere
+                            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                            font.pixelSize: Style.font.caption
                         }
                     }
                 }

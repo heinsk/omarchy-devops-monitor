@@ -228,6 +228,13 @@ check("...and nothing is opened until one is found",
       "if (!launcher) return" in panel)
 check("the row is hidden when this machine has neither",
       'root.service.editorLauncher !== ""' in panel)
+check("...and the path is shown instead, so the tab still says where to look",
+      'objectName: "configPathFallback"' in panel
+      and 'root.service.editorLauncher === ""' in panel
+      and 'root.service._pluginDir + "/config.json" : ""' in panel)
+check("...with nothing to click, since there is nothing to open it with",
+      "configPathFallback" in panel
+      and "MouseArea" not in panel.split('objectName: "configPathFallback"')[1].split("\n                }\n                }")[0])
 check("the path is built from the plugin's own folder, not from input",
       'root.service._pluginDir + "/config.json"' in panel)
 check("...and goes as its own argument, so no shell re-reads it",

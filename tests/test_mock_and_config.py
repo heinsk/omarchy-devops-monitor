@@ -74,6 +74,12 @@ shutil.rmtree(tmp, ignore_errors=True)
 # The plugin must install and run with the standard command: nothing in the
 # file it ships with may need a CLI the install does not bring. No provider is
 # enabled, so the panel opens and says so instead of failing on a missing az.
+# The version is in two places and the marketplace reads one of them.
+manifest = json.loads((REPO / "manifest.json").read_text())
+check("the panel shows the version the manifest declares",
+      ('pluginVersion: "%s"' % manifest["version"]) in (REPO / "Panel.qml").read_text(),
+      manifest["version"])
+
 shipped = json.loads((REPO / "config.json").read_text())
 for name, on in (shipped.get("providers") or {}).items():
     check("the shipped config leaves %s off" % name, on is False, on)
