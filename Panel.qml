@@ -138,11 +138,10 @@ Panel {
             // config.json in terminal" row in the Configuration tab for how this
             // stays safe). Also used by the "empty" provider notices.
             function openConfigFile() {
-                if (root.service && root.service._pluginDir) {
-                    var path = root.service._pluginDir + "/config.json"
-                    Quickshell.execDetached(
-                        ["/usr/share/omarchy/bin/omarchy-launch-config-editor", path])
-                }
+                if (!root.service || !root.service._pluginDir) return
+                var launcher = root.service.editorLauncher
+                if (!launcher) return               // nothing on this machine to open it with
+                Quickshell.execDetached([launcher, root.service._pluginDir + "/config.json"])
             }
 
             // Builds the github.com page of a configured "owner/repo" entry, or
@@ -1622,12 +1621,14 @@ Panel {
                         }
                     }
 
-                    // Open config.json — delegates to Omarchy's own
-                    // omarchy-launch-config-editor, which resolves
+                    // Open config.json — delegates to Omarchy's own editor
+                    // launcher (Service.editorLauncher, whichever of the two
+                    // names this Omarchy ships), which resolves
                     // whatever terminal + editor the person actually
                     // picked in Setup > Defaults (foot/nvim by default,
                     // but user-changeable) instead of this plugin
-                    // guessing or hardcoding a pair. The path is built
+                    // guessing or hardcoding a pair. The row is shown only
+                    // when a launcher was found, so the click is never dead. The path is built
                     // entirely from the plugin's own resolved install
                     // directory (Service.qml's _pluginDir, derived from
                     // Qt.resolvedUrl, never from user/network input), so
@@ -1638,6 +1639,8 @@ Panel {
                     // is involved: each argument is its own array entry,
                     // so there is no string for a shell to re-interpret.
                     Row {
+                        objectName: "openConfigAction"
+                        visible: !!root.service && root.service.editorLauncher !== ""
                         spacing: Style.space(8)
                         topPadding: Style.space(6)
                         leftPadding: Style.space(8)

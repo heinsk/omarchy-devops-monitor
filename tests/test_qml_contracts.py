@@ -209,4 +209,28 @@ check("the click travels to the host through the table's existing link path",
       "signal openUrl(string url)" in detail
       and "onOpenUrl: function(url) { root.openUrl(url) }" in table)
 
+
+# Opening config.json hands the path to Omarchy's own editor launcher, so the
+# person gets the terminal and editor they picked in Setup > Defaults. Omarchy
+# 4.6 ships bin/omarchy-launch-editor; the name this used before,
+# omarchy-launch-config-editor, is gone, and execDetached on a path that does
+# not exist fails silently — the click simply did nothing.
+service_src = (REPO / "Service.qml").read_text()
+check("both names Omarchy has used are looked for",
+      '"/usr/share/omarchy/bin/omarchy-launch-editor"' in service_src
+      and '"/usr/share/omarchy/bin/omarchy-launch-config-editor"' in service_src)
+check("...the one 4.6 ships is tried first",
+      service_src.index('bin/omarchy-launch-editor"')
+      < service_src.index('bin/omarchy-launch-config-editor"'))
+check("...by asking whether the file is there, as the notify check does",
+      '["/usr/bin/test", "-x", _launcherPaths[_launcherTried]]' in service_src)
+check("...and nothing is opened until one is found",
+      "if (!launcher) return" in panel)
+check("the row is hidden when this machine has neither",
+      'root.service.editorLauncher !== ""' in panel)
+check("the path is built from the plugin's own folder, not from input",
+      'root.service._pluginDir + "/config.json"' in panel)
+check("...and goes as its own argument, so no shell re-reads it",
+      "Quickshell.execDetached([launcher, " in panel)
+
 finish()
