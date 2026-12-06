@@ -15,14 +15,24 @@ for script, key in (("azure_devops", "targets"), ("kubernetes", "clusters"), ("g
 # ── config.json reader / writer, on a private copy of the scripts ────────────
 tmp = Path(tempfile.mkdtemp(prefix="devops-monitor-config-"))
 shutil.copytree(SCRIPTS, tmp / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
-cfg = tmp / "config.json"
+# The copy that ships inside the plugin folder, and the file the plugin
+# actually reads and writes: the person's own, outside the folder Omarchy
+# watches. config_path.py copies the first onto the second once.
+bundled = tmp / "config.json"
+cfg = tmp / ".config" / "io.github.heinsk.devops-monitor" / "config.json"
 BASE = {"providers": {"azureDevOps": True, "kubernetes": False, "github": False}, "myOwnKey": {"keep": [1, 2, 3]}}
 
 
-def put(obj=BASE):
+def put_text(text):
+    """Set the state the plugin will read: the person's own file, in place."""
+    cfg.parent.mkdir(parents=True, exist_ok=True)
     if cfg.is_symlink() or cfg.exists():
         cfg.unlink()
-    cfg.write_text(json.dumps(obj, indent=2))
+    cfg.write_text(text)
+
+
+def put(obj=BASE):
+    put_text(json.dumps(obj, indent=2))
 
 
 def tool(name, *args):
@@ -30,6 +40,60 @@ def tool(name, *args):
                        env={"HOME": str(tmp), "PATH": "/usr/bin:/bin"})
     return p.returncode, p.stdout, p.stderr
 
+
+# ── the move out of the plugin folder, and the one-time copy across ──────────
+# A plugin that was configured before this change has its settings in the
+# bundled file; the first read must carry them over untouched.
+bundled.write_text(json.dumps({**BASE, "github": {"repos": ["owner/name"]}}, indent=2) + "\n")
+rc, out, err = tool("read_config.py")
+check("the first read copies the settings out of the plugin folder",
+      rc == 0 and json.loads(out)["github"] == {"repos": ["owner/name"]}, err)
+check("...to the person's own config directory, byte for byte",
+      cfg.read_text() == bundled.read_text(), str(cfg))
+check("...private to them (folder 0700, file 0600)",
+      oct(cfg.parent.stat().st_mode & 0o777) == "0o700"
+      and oct(cfg.stat().st_mode & 0o777) == "0o600",
+      oct(cfg.parent.stat().st_mode) + " " + oct(cfg.stat().st_mode))
+
+# Writing must stay out of the watched folder: that is the whole point, since
+# Omarchy reloads every plugin on any write inside it.
+before_bundled = bundled.read_text()
+rc, out, err = tool("write_config.py", "kubernetes", "true")
+check("a toggle never writes inside the plugin folder",
+      rc == 0 and bundled.read_text() == before_bundled, err)
+check("...it writes the person's file instead",
+      json.loads(cfg.read_text())["providers"]["kubernetes"] is True)
+
+# A later plugin update ships its own config.json again; the person's settings
+# must survive it, because the copy happens only when their file is absent.
+bundled.write_text(json.dumps({"providers": {"azureDevOps": False, "kubernetes": False, "github": False}}, indent=2))
+rc, out, err = tool("read_config.py")
+check("a plugin update does not undo the person's settings",
+      rc == 0 and json.loads(out)["providers"]["kubernetes"] is True, err)
+
+# No config directory to be had: the reader still shows the shipped defaults,
+# the writer refuses rather than falling back to the watched folder.
+blocked = tmp / "blocked"
+blocked.write_text("not a directory")
+hard = dict(HOME=str(tmp), PATH="/usr/bin:/bin", XDG_CONFIG_HOME=str(blocked))
+p = subprocess.run([sys.executable, str(tmp / "scripts" / "read_config.py")],
+                   capture_output=True, text=True, env=hard)
+check("with nowhere to write, the reader falls back to the shipped file",
+      p.returncode == 0 and json.loads(p.stdout)["providers"]["kubernetes"] is False, p.stderr[:120])
+before_bundled = bundled.read_text()
+p = subprocess.run([sys.executable, str(tmp / "scripts" / "write_config.py"), "github", "true"],
+                   capture_output=True, text=True, env=hard)
+check("...and the writer refuses instead of writing into the plugin folder",
+      p.returncode != 0 and bundled.read_text() == before_bundled, p.stderr[:120])
+
+# config_path.py prints the path the panel shows, with XDG_CONFIG_HOME honoured
+# only when it is absolute (same rule as the state file).
+rc, out, err = tool("config_path.py")
+check("config_path prints the path under the person's config directory",
+      rc == 0 and out.strip() == str(cfg), out)
+p = subprocess.run([sys.executable, str(tmp / "scripts" / "config_path.py")], capture_output=True, text=True,
+                   env=dict(HOME=str(tmp), PATH="/usr/bin:/bin", XDG_CONFIG_HOME="relative/dir"))
+check("a relative XDG_CONFIG_HOME is ignored", p.returncode == 0 and p.stdout.strip() == str(cfg), p.stdout)
 
 put()
 rc, out, err = tool("read_config.py")

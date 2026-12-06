@@ -119,7 +119,7 @@ Click the name of a pipeline, release or workflow (the ▸ chevron) to expand it
 Click the header of a provider card (Azure DevOps, Kubernetes, GitHub Actions) to collapse it or open it again; the ▾ / ▸ triangle shows the state. A collapsed card keeps a **one-line summary**, for example `● Warning  2 repos  ◔ 1 running  ✖ 1 failed`, plus its Silence control and refresh icon. If the provider could not read anything, the summary says why (for example the notice title or the error text). **Collapse all** and **Expand all** appear above the cards when two or more providers are on.
 
 - Collapsing only hides the card. The data keeps refreshing and desktop alerts keep working.
-- The state is kept while the panel is running and is **not saved**: after Omarchy restarts or the plugin reloads, every card starts open. This is on purpose: saving it would rewrite `config.json` on every click, and Omarchy reloads the plugin whenever a file in its folder changes.
+- The state is kept while the panel is running and is **not saved**: after Omarchy restarts or the plugin reloads, every card starts open. This is on purpose — nothing worth a file write happens on a click.
 
 Kubernetes clusters use their own columns: **Cluster**, **Status** (`Healthy` / `Warning` / `Offline`), **Nodes**, **Pods** and **Deployments** ready.
 
@@ -162,7 +162,7 @@ Each provider refreshes on its own timer, set by `refresh.azureDevOps` / `refres
 
 ### Enable / disable providers
 
-On the **Configuration** tab, use the switch next to a provider to enable or disable it. The choice is saved to `providers.<name>` in `config.json` (only that one value is changed). If `config.json` is a symlink the panel will not write to it and shows an error instead — edit the file manually in that case.
+On the **Configuration** tab, use the switch next to a provider to enable or disable it. The choice is saved to `providers.<name>` in `config.json` (only that one value is changed), and the panel keeps running: since the file sits outside the plugin folder, the switch no longer reloads the shell. If `config.json` is a symlink the panel will not write to it and shows an error instead — edit the file manually in that case.
 
 ---
 
@@ -184,7 +184,14 @@ omarchy-restart-shell
 
 ## Configuration
 
-`~/.config/omarchy/plugins/io.github.heinsk.devops-monitor/config.json`
+`~/.config/io.github.heinsk.devops-monitor/config.json`
+
+The file lives in your own config directory, not in the plugin folder: Omarchy
+watches that folder and reloads every plugin when anything in it changes, so a
+switch on the Configuration tab would restart the whole shell. If you
+configured the plugin before version 0.3.9, your settings are copied across the
+first time this version runs — the old file is left where it was, untouched.
+`$XDG_CONFIG_HOME` is honoured when it is an absolute path.
 
 ```json
 {

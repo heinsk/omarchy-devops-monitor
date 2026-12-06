@@ -205,6 +205,22 @@ Item {
         }
     }
 
+    // Where config.json actually lives: the person's own config directory,
+    // not the plugin folder (Omarchy watches that one and reloads every
+    // plugin on any write inside it). scripts/config_path.py owns the rule
+    // and the one-time copy across, and prints the path, so the panel never
+    // has to guess it. Empty until the helper answers.
+    property string configPath: ""
+
+    Process {
+        id: configPathProbe
+        running: false
+        stdout: StdioCollector {
+            waitForEnd: true
+            onStreamFinished: root.configPath = String(text).trim()
+        }
+    }
+
     Process {
         id: notifyProbe
         running: false
@@ -379,6 +395,9 @@ Item {
 
     Component.onCompleted: {
         notifyProbe.running = true
+        configPathProbe.command = ["/usr/bin/python3",
+                                   root._pluginDir + "/scripts/config_path.py"]
+        configPathProbe.running = true
         root._probeLauncher()
         root._readState()
         root.refresh()

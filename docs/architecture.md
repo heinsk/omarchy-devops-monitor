@@ -25,7 +25,7 @@
 
 2. **`BarWidget.qml` is the sole entry point.** It instantiates `Service` and loads `ui/Panel.qml` via a `Loader`. The manifest declares only `bar-widget`.
 
-3. **`Service.qml` owns all data fetching.** It reads `config.json` on startup, builds subprocess arguments, and runs the Python scripts. The UI only reads properties.
+3. **`Service.qml` owns all data fetching.** It reads `config.json` on startup (through `scripts/read_config.py`, from the person's own config directory — see the file layout below), builds subprocess arguments, and runs the Python scripts. The UI only reads properties.
 
 4. **Python scripts, not shell scripts.** All CLI interaction happens in `scripts/azure_devops.py`, `scripts/kubernetes.py` and `scripts/github_actions.py`.
 
@@ -122,7 +122,7 @@
 ### `CollapseChevron.qml` / `ProviderSummary.qml` / `CollapseAllBar.qml`
 
 - Each provider card header has a click area (`azureHeaderToggle`, `k8sHeaderToggle`, `githubHeaderToggle`) and a `CollapseChevron`. The Silence control and the refresh icon sit above that area, so they do not toggle the card
-- `Panel.qml` keeps which cards are collapsed (`collapsed`, with `toggleCollapsed(name)` and `setAllCollapsed(value)`) in memory only. It is deliberately not written to `config.json`: that would rewrite the plugin folder on every click, and Omarchy reloads the plugin whenever a file in it changes. Only the three provider names are accepted
+- `Panel.qml` keeps which cards are collapsed (`collapsed`, with `toggleCollapsed(name)` and `setAllCollapsed(value)`) in memory only. It is deliberately not written to `config.json`: a click is not worth a file write, and the panel starts every card open. Only the three provider names are accepted
 - A collapsed card hides its notice and its tables / clusters (they stay loaded, so refresh, alerts and open rows are untouched) and shows `ProviderSummary` in the header
 - `ProviderSummary` reads the data the provider already produced (nothing is fetched): status, number of projects / repos / clusters and run counts (Azure DevOps, GitHub) or failed / warning issues (Kubernetes). Numbers are bounded and strings cleaned again; for an offline provider it shows the notice title or the error text. It is clipped to the room left by the Silence control
 - `CollapseAllBar` has the two pills and only emits `collapseAll()` / `expandAll()`
@@ -160,7 +160,8 @@
 
 ```
 Component.onCompleted
-  -> cat config.json
+  -> python3 scripts/config_path.py      (where the config lives)
+  -> python3 scripts/read_config.py
   -> parse targets
   -> python3 scripts/azure_devops.py --target ORG PROJECT
   -> az pipelines runs list
@@ -173,19 +174,45 @@ Component.onCompleted
 ## File Structure
 
 ```
-heinsk.devops/
+io.github.heinsk.devops-monitor/
 |-- manifest.json
 |-- BarWidget.qml        <- bar entry point
 |-- Service.qml          <- data and state
-|-- Panel.qml            <- popup UI
-|-- K8sClusterDetail.qml, K8sIssueRow.qml, NamespaceRow.qml, NamespaceChips.qml  <- Kubernetes detail views
-|-- config.json          <- user configuration
+|-- Notifier.qml         <- desktop alerts (built by the service)
+|-- config.json          <- shipped defaults; the starting point only
+|-- ui/
+|   |-- Panel.qml        <- popup UI
+|   |-- RunTable.qml, RunRow.qml, WorkflowTable.qml, JobDetail.qml  <- pipelines, jobs and steps
+|   |-- K8sClusterDetail.qml, K8sIssueRow.qml, NamespaceRow.qml, NamespaceChips.qml  <- Kubernetes detail views
+|   +-- ...              <- the rest of the components
 |-- scripts/
+|   |-- config_path.py   <- where config.json lives, and the one-time copy out
+|   |-- read_config.py   <- hardened reader
+|   |-- write_config.py  <- hardened single-boolean writer
+|   |-- state_store.py   <- silences
 |   |-- azure_devops.py  <- Azure DevOps CLI wrapper
 |   |-- kubernetes.py    <- kubectl wrapper
-|   +-- github_actions.py <- gh wrapper
+|   |-- github_actions.py <- gh wrapper
+|   +-- job_detail.py    <- jobs and steps of one run
 +-- mock/
     |-- azure-devops.json
     |-- kubernetes.json
     +-- github-actions.json
 ```
+
+The two files the plugin writes are both **outside** this folder, because
+Omarchy watches it with inotify and reloads every plugin when anything in it
+changes:
+
+```
+~/.config/io.github.heinsk.devops-monitor/config.json   <- the configuration
+~/.local/state/io.github.heinsk.devops-monitor/state.json <- silences
+```
+
+`scripts/config_path.py` owns the first path. It honours `$XDG_CONFIG_HOME`
+when absolute, creates the folder 0700 and the file 0600, and copies the
+plugin's shipped `config.json` across with `O_CREAT|O_EXCL` the first time —
+which both migrates a plugin configured before 0.3.9 and seeds a fresh install,
+and cannot overwrite the person's settings on a later plugin update. Run with
+no arguments it prints the path, which is how `Service.configPath` (and the
+Configuration tab) knows what to show and what to open.

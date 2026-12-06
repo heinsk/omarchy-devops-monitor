@@ -248,12 +248,28 @@ check("the row is hidden when this machine has neither",
 check("...and the path is shown instead, so the tab still says where to look",
       'objectName: "configPathFallback"' in panel
       and 'root.service.editorLauncher === ""' in panel
-      and 'root.service._pluginDir + "/config.json" : ""' in panel)
+      and 'root.service.configPath : ""' in panel)
 check("...with nothing to click, since there is nothing to open it with",
       "configPathFallback" in panel
       and "MouseArea" not in panel.split('objectName: "configPathFallback"')[1].split("\n                }\n                }")[0])
-check("the path is built from the plugin's own folder, not from input",
-      'root.service._pluginDir + "/config.json"' in panel)
+check("the path comes from the helper that owns it, not from input",
+      "Quickshell.execDetached([launcher, root.service.configPath])" in panel
+      and 'root.service._pluginDir + "/config.json"' not in panel)
+# config.json must live outside the plugin folder: Omarchy watches that folder
+# and reloads every plugin on any write inside it, so a toggle there would tear
+# the shell's plugins down and build them again.
+cfgpath_src = (SCRIPTS / "config_path.py").read_text()
+check("the config file lives in the person's own config directory",
+      'APP_ID = "io.github.heinsk.devops-monitor"' in cfgpath_src
+      and 'os.environ.get("XDG_CONFIG_HOME"' in cfgpath_src
+      and "os.path.isabs(base)" in cfgpath_src)
+check("...and the panel is told the real path by that helper",
+      "scripts/config_path.py" in service_src and "root.configPath =" in service_src)
+for name in ("read_config.py", "write_config.py"):
+    src = (SCRIPTS / name).read_text()
+    check("%s no longer builds the path itself" % name,
+          "from config_path import" in src
+          and 'parent.parent / "config.json"' not in src, name)
 check("...and goes as its own argument, so no shell re-reads it",
       "Quickshell.execDetached([launcher, " in panel)
 

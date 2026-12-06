@@ -134,8 +134,8 @@ grep "heinsk" /run/user/$UID/quickshell/by-pid/$NEWEST/log.log | grep -v reloadi
 ### Enable mock mode for UI testing
 
 ```bash
-# Edit config.json
-nano ~/.config/omarchy/plugins/io.github.heinsk.devops-monitor/config.json
+# Edit config.json (your own copy, outside the plugin folder)
+nano "$(python3 ~/.config/omarchy/plugins/io.github.heinsk.devops-monitor/scripts/config_path.py)"
 # Set "mockData": true, then restart shell
 omarchy-restart-shell
 ```

@@ -138,10 +138,10 @@ Panel {
             // config.json in terminal" row in the Configuration tab for how this
             // stays safe). Also used by the "empty" provider notices.
             function openConfigFile() {
-                if (!root.service || !root.service._pluginDir) return
+                if (!root.service || !root.service.configPath) return
                 var launcher = root.service.editorLauncher
                 if (!launcher) return               // nothing on this machine to open it with
-                Quickshell.execDetached([launcher, root.service._pluginDir + "/config.json"])
+                Quickshell.execDetached([launcher, root.service.configPath])
             }
 
             // Builds the github.com page of a configured "owner/repo" entry, or
@@ -1628,10 +1628,11 @@ Panel {
                     // picked in Setup > Defaults (foot/nvim by default,
                     // but user-changeable) instead of this plugin
                     // guessing or hardcoding a pair. The row is shown only
-                    // when a launcher was found, so the click is never dead. The path is built
-                    // entirely from the plugin's own resolved install
-                    // directory (Service.qml's _pluginDir, derived from
-                    // Qt.resolvedUrl, never from user/network input), so
+                    // when a launcher was found and the path is known, so the
+                    // click is never dead. The path comes from
+                    // Service.configPath, which scripts/config_path.py derives
+                    // from $XDG_CONFIG_HOME or ~/.config and the plugin's own
+                    // application id -- never from user or network input -- so
                     // there's nothing here for an attacker to redirect.
                     //
                     // Launched via Quickshell.execDetached() — fire-and-
@@ -1641,6 +1642,7 @@ Panel {
                     Row {
                         objectName: "openConfigAction"
                         visible: !!root.service && root.service.editorLauncher !== ""
+                                 && root.service.configPath !== ""
                         spacing: Style.space(8)
                         topPadding: Style.space(6)
                         leftPadding: Style.space(8)
@@ -1682,7 +1684,8 @@ Panel {
                     // button, because there is nothing here to click.
                     Column {
                         objectName: "configPathFallback"
-                        visible: !!root.service && root.service.editorLauncher === ""
+                        visible: !!root.service && root.service.configPath !== ""
+                                 && root.service.editorLauncher === ""
                         width: parent.width
                         spacing: Style.space(4)
                         topPadding: Style.space(6)
@@ -1698,7 +1701,7 @@ Panel {
                         }
                         Text {
                             objectName: "configPath"
-                            text: root.service ? root.service._pluginDir + "/config.json" : ""
+                            text: root.service ? root.service.configPath : ""
                             textFormat: Text.PlainText
                             color: root.barForeground
                             opacity: 0.85
