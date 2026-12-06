@@ -3,6 +3,8 @@ import json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 from support import *
 
+UI = REPO / "ui"
+
 # ── mock mode: valid JSON, expected shape ────────────────────────────────────
 for script, key in (("azure_devops", "targets"), ("kubernetes", "clusters"), ("github_actions", "repos")):
     rc, j, out, err = run_script(script, ["--mock"])
@@ -77,13 +79,13 @@ shutil.rmtree(tmp, ignore_errors=True)
 # The version is in two places and the marketplace reads one of them.
 manifest = json.loads((REPO / "manifest.json").read_text())
 check("the panel shows the version the manifest declares",
-      ('pluginVersion: "%s"' % manifest["version"]) in (REPO / "Panel.qml").read_text(),
+      ('pluginVersion: "%s"' % manifest["version"]) in (UI / "Panel.qml").read_text(),
       manifest["version"])
 
 shipped = json.loads((REPO / "config.json").read_text())
 for name, on in (shipped.get("providers") or {}).items():
     check("the shipped config leaves %s off" % name, on is False, on)
-panel_src = (REPO / "Panel.qml").read_text()
+panel_src = (UI / "Panel.qml").read_text()
 check("the panel says what to do when nothing is on",
       'objectName: "noProviders"' in panel_src and "NOTHING TO WATCH YET" in panel_src)
 check("...naming the tool each provider needs, since none is installed for them",

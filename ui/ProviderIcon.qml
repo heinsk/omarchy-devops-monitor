@@ -28,7 +28,7 @@ Item {
         id: svgImage
         anchors.fill: parent
         visible: status === Image.Ready
-        source: root.iconName ? Qt.resolvedUrl("assets/" + root.iconName + ".svg") : ""
+        source: root.iconName ? Qt.resolvedUrl("../assets/" + root.iconName + ".svg") : ""
         sourceSize: Qt.size(root._size * 2, root._size * 2)
         fillMode: Image.PreserveAspectFit
         smooth: true
@@ -41,7 +41,7 @@ Item {
         anchors.fill: parent
         visible: svgImage.status !== Image.Ready && status === Image.Ready
         source: (svgImage.status === Image.Error && root.iconName)
-            ? Qt.resolvedUrl("assets/" + root.iconName + ".png") : ""
+            ? Qt.resolvedUrl("../assets/" + root.iconName + ".png") : ""
         sourceSize: Qt.size(root._size * 2, root._size * 2)
         fillMode: Image.PreserveAspectFit
         smooth: true

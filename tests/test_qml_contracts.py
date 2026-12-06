@@ -5,10 +5,13 @@ property" aborts the whole file, so one wrong handler in Panel.qml takes the
 panel with it and the bar icon stops doing anything. These checks read the
 components rather than the running shell, so they catch it before a release.
 """
+import json
 import re
 from support import *
 
-QML = sorted(p for p in REPO.glob("*.qml"))
+UI = REPO / "ui"
+
+QML = sorted(list(REPO.glob("*.qml")) + list(UI.glob("*.qml")))
 OWN = {p.stem: p for p in QML}
 
 # Members every Item-derived component has. A component of ours whose own root
@@ -91,7 +94,7 @@ check("every property set on one of our components exists (%d uses checked)" % b
 
 # The one that got away: WorkflowTable forwards RunTable's signals, so a row
 # closed under it has to reach the service like any other.
-wt = (REPO / "WorkflowTable.qml").read_text()
+wt = (UI / "WorkflowTable.qml").read_text()
 check("WorkflowTable forwards every signal RunTable emits",
       all(("signal " + s) in wt and ("on" + s[0].upper() + s[1:]) in wt
           for s in ("openUrl", "toggleDetail", "detailRequested", "detailCancelled")))
@@ -131,7 +134,7 @@ check("nothing of ours shadows a name QQuickItem already has",
 # the panel declares readonly, fails silently at run time ("Cannot assign to
 # read-only property"), and the panel is left without it.
 widget = (REPO / "BarWidget.qml").read_text()
-panel = (REPO / "Panel.qml").read_text()
+panel = (UI / "Panel.qml").read_text()
 writable = set(re.findall(r"^\s*property\s+(?:alias\s+|[\w<>.]+\s+)(\w+)", panel, re.M))
 readonly = set(re.findall(r"^\s*readonly\s+property\s+(?:alias\s+|[\w<>.]+\s+)(\w+)", panel, re.M))
 handed = sorted(set(re.findall(r"panelLoader\.item\.(\w+)\s*=(?!=)", widget)))
@@ -156,8 +159,8 @@ check("... and says so before the settings it applies to",
 
 # Opening and closing one job. The panel keeps what is open, because a refresh
 # rebuilds the lists; a job it has never heard of follows JobDetail's default.
-detail = (REPO / "JobDetail.qml").read_text()
-table = (REPO / "RunTable.qml").read_text()
+detail = (UI / "JobDetail.qml").read_text()
+table = (UI / "RunTable.qml").read_text()
 check("a job that failed opens by itself",
       '_status(g && g.status) === "failed"' in detail)
 check("a closed job shows neither its tasks nor its message",
@@ -183,7 +186,7 @@ check("every table that shows job details can toggle one",
 
 # A step that has not started yet. Both backends report "pending"; it used to
 # fall through to "unknown", so "waiting its turn" looked like "no idea".
-icon = (REPO / "StatusIcon.qml").read_text()
+icon = (UI / "StatusIcon.qml").read_text()
 check("the icon knows a pending step", 'if (s === "pending") return "pending"' in icon)
 check("...draws it its own way", 'kind === "pending"' in icon)
 check("...and keeps it muted, like the other states that are not news",
@@ -239,5 +242,20 @@ check("the path is built from the plugin's own folder, not from input",
       'root.service._pluginDir + "/config.json"' in panel)
 check("...and goes as its own argument, so no shell re-reads it",
       "Quickshell.execDetached([launcher, " in panel)
+
+
+# Where the files live. Service.qml reads its own folder as the plugin
+# directory (scripts, config.json, assets all hang off it), so it stays at the
+# root with the entry point and with Notifier, which the service builds.
+root_qml = sorted(p.name for p in REPO.glob("*.qml"))
+check("only the entry point and the service live at the root",
+      root_qml == ["BarWidget.qml", "Notifier.qml", "Service.qml"], root_qml)
+check("the views are in ui/", len(list(UI.glob("*.qml"))) > 20, len(list(UI.glob("*.qml"))))
+check("the widget pulls the views in", 'import "ui"' in widget)
+check("...and loads the panel from there", 'Qt.resolvedUrl("ui/Panel.qml")' in widget)
+check("the manifest still points at the file at the root",
+      json.loads((REPO / "manifest.json").read_text())["entryPoints"]["barWidget"] == "BarWidget.qml")
+check("icons are still looked for in the plugin's own assets folder, not in ui/",
+      '"../assets/"' in (UI / "ProviderIcon.qml").read_text())
 
 finish()

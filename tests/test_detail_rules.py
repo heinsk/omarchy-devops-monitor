@@ -5,9 +5,11 @@ offscreen harness, which is not part of the repository.
 """
 from support import *
 
+UI = REPO / "ui"
+
 service = (REPO / "Service.qml").read_text()
-table = (REPO / "RunTable.qml").read_text()
-panel = (REPO / "Panel.qml").read_text()
+table = (UI / "RunTable.qml").read_text()
+panel = (UI / "Panel.qml").read_text()
 
 # A request that is never started must still tell the row, or JobDetail.qml shows
 # its spinner for ever (it shows "loading" whenever there is no record).

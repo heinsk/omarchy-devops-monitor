@@ -21,9 +21,9 @@
 
 ## Key Rules
 
-1. **Flat file structure.** All QML files live at the plugin root. Required by Omarchy's plugin loader.
+1. **Three files at the root, the views in `ui/`.** `BarWidget.qml` (the manifest's entry point), `Service.qml` (which reads its own folder as the plugin directory, so it has to stay) and `Notifier.qml`, which belongs to the service. Everything the panel draws is in `ui/`, which `BarWidget.qml` pulls in with `import "ui"`. Any name below without a folder is a file in `ui/`.
 
-2. **`BarWidget.qml` is the sole entry point.** It instantiates `Service` and loads `Panel.qml` via a `Loader`. The manifest declares only `bar-widget`.
+2. **`BarWidget.qml` is the sole entry point.** It instantiates `Service` and loads `ui/Panel.qml` via a `Loader`. The manifest declares only `bar-widget`.
 
 3. **`Service.qml` owns all data fetching.** It reads `config.json` on startup, builds subprocess arguments, and runs the Python scripts. The UI only reads properties.
 
@@ -38,7 +38,7 @@
 - Omarchy bar entry point — extends `BarWidget` from `qs.Ui`
 - Displays pipeline icon with status dot: healthy `+`, warning `!`, critical `x`
 - Instantiates `Service` as a child
-- Loads `Panel.qml` via a `Loader`
+- Loads `ui/Panel.qml` via a `Loader`
 - Right-click or middle-click triggers manual refresh
 
 ### `Service.qml`
