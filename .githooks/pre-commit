@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Refuses a commit that would not be the owner's, author and committer, or
+# that carries an assistant trailer in its message. --author alone leaves the
+# committer as whatever git config says, and GitHub then shows
+# "authored and <someone> committed".
+#
+# Enable it once per clone:   git config core.hooksPath .githooks
+set -u
+
+OWNER_NAME="Samuel Mendez"
+OWNER_MAIL="65597+heinsk@users.noreply.github.com"
+BAD='claude|anthropic\.com|[Cc]o-[Aa]uthored-[Bb]y|Generated with'
+
+fail() { printf '\npre-commit: %s\n\n' "$1" >&2; exit 1; }
+
+an=$(git var GIT_AUTHOR_IDENT    | sed 's/ <.*//')
+ae=$(git var GIT_AUTHOR_IDENT    | sed 's/.*<\(.*\)>.*/\1/')
+cn=$(git var GIT_COMMITTER_IDENT | sed 's/ <.*//')
+ce=$(git var GIT_COMMITTER_IDENT | sed 's/.*<\(.*\)>.*/\1/')
+
+[ "$an" = "$OWNER_NAME" ] || fail "author is '$an', expected '$OWNER_NAME'. Run: git config user.name \"$OWNER_NAME\""
+[ "$cn" = "$OWNER_NAME" ] || fail "committer is '$cn', expected '$OWNER_NAME'. Run: git config user.name \"$OWNER_NAME\""
+[ "$ae" = "$OWNER_MAIL" ] || fail "author email is '$ae', expected '$OWNER_MAIL'. Run: git config user.email \"$OWNER_MAIL\""
+[ "$ce" = "$OWNER_MAIL" ] || fail "committer email is '$ce', expected '$OWNER_MAIL'. Run: git config user.email \"$OWNER_MAIL\""
+
+exit 0

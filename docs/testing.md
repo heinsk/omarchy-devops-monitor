@@ -178,6 +178,22 @@ Restart the plugin: every card starts open again (the state is not saved).
 
 ## 5. Pre-commit checklist
 
+Enable the hooks once per clone — they refuse a commit that is not the owner's,
+author **and** committer, or whose message names an assistant. `--author` alone
+leaves the committer as whatever `git config` says, and GitHub then shows
+"authored and *someone* committed":
+
+```bash
+git config core.hooksPath .githooks
+git config user.name  "Samuel Mendez"
+git config user.email "65597+heinsk@users.noreply.github.com"
+```
+
+`tests/test_authorship.py` checks the same thing for every commit added since
+`origin/main`, so a clone without the hooks still cannot slip one past
+`tests/run_all.py`. Commits already on `origin/main` are never audited:
+rewriting them would break the marketplace listing.
+
 ```
 [ ] python3 scripts/azure_devops.py --mock | python3 -m json.tool  -- valid JSON
 [ ] python3 scripts/kubernetes.py   --mock | python3 -m json.tool  -- valid JSON

@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Refuses a commit message that names an assistant or carries its trailer.
+#
+# Enable it once per clone:   git config core.hooksPath .githooks
+set -u
+
+BAD='claude|anthropic\.com|[Cc]o-[Aa]uthored-[Bb]y|Generated with'
+
+if grep -nEi "$BAD" "$1" | grep -v '^\s*#' > /tmp/.commit-msg-bad 2>/dev/null; then
+    if [ -s /tmp/.commit-msg-bad ]; then
+        printf '\ncommit-msg: the message names an assistant; remove these lines:\n' >&2
+        cat /tmp/.commit-msg-bad >&2
+        printf '\n' >&2
+        rm -f /tmp/.commit-msg-bad
+        exit 1
+    fi
+fi
+rm -f /tmp/.commit-msg-bad
+exit 0
