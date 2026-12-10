@@ -4,16 +4,10 @@
 # Enable it once per clone:   git config core.hooksPath .githooks
 set -u
 
-BAD='claude|anthropic\.com|[Cc]o-[Aa]uthored-[Bb]y|Generated with'
+BAD='claude|anthropic\.com|co-authored-by|generated with'
 
-if grep -nEi "$BAD" "$1" | grep -v '^\s*#' > /tmp/.commit-msg-bad 2>/dev/null; then
-    if [ -s /tmp/.commit-msg-bad ]; then
-        printf '\ncommit-msg: the message names an assistant; remove these lines:\n' >&2
-        cat /tmp/.commit-msg-bad >&2
-        printf '\n' >&2
-        rm -f /tmp/.commit-msg-bad
-        exit 1
-    fi
-fi
-rm -f /tmp/.commit-msg-bad
-exit 0
+# Report the offending lines with their numbers, skipping git's own "#" lines.
+found=$(grep -nEi "$BAD" "$1" | grep -vE '^[0-9]+:[[:space:]]*#') || exit 0
+
+printf '\ncommit-msg: the message names an assistant; remove these lines:\n%s\n\n' "$found" >&2
+exit 1

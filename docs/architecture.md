@@ -211,7 +211,8 @@ changes:
 
 `scripts/config_path.py` owns the first path. It honours `$XDG_CONFIG_HOME`
 when absolute, creates the folder 0700 and the file 0600, and copies the
-plugin's shipped `config.json` across with `O_CREAT|O_EXCL` the first time —
+plugin's shipped `config.json` across once, written whole to a temporary file
+and published with a hard link (which fails if the file exists) —
 which both migrates a plugin configured before 0.3.9 and seeds a fresh install,
 and cannot overwrite the person's settings on a later plugin update. Run with
 no arguments it prints the path, which is how `Service.configPath` (and the
