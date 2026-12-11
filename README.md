@@ -191,7 +191,8 @@ watches that folder and reloads every plugin when anything in it changes, so a
 switch on the Configuration tab would restart the whole shell. If you
 configured the plugin before version 0.3.9, your settings are copied across the
 first time this version runs — the old file is left where it was, untouched.
-`$XDG_CONFIG_HOME` is honoured when it is an absolute path.
+`$XDG_CONFIG_HOME` is honoured when it is an absolute path. For more
+information, see the guide [`docs/configuration.md`](docs/configuration.md).
 
 ```json
 {
