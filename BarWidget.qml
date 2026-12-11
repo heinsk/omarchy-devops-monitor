@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Ui
+import "ui"                 // the panel and its parts
 
 BarWidget {
     id: root
@@ -35,7 +36,7 @@ BarWidget {
     Loader {
         id: panelLoader
         active: true
-        source: Qt.resolvedUrl("Panel.qml")
+        source: Qt.resolvedUrl("ui/Panel.qml")
         visible: false
         onLoaded: {
             root.injectPanel()

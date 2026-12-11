@@ -5,10 +5,13 @@ property" aborts the whole file, so one wrong handler in Panel.qml takes the
 panel with it and the bar icon stops doing anything. These checks read the
 components rather than the running shell, so they catch it before a release.
 """
+import json
 import re
 from support import *
 
-QML = sorted(p for p in REPO.glob("*.qml"))
+UI = REPO / "ui"
+
+QML = sorted(list(REPO.glob("*.qml")) + list(UI.glob("*.qml")))
 OWN = {p.stem: p for p in QML}
 
 # Members every Item-derived component has. A component of ours whose own root
@@ -91,7 +94,7 @@ check("every property set on one of our components exists (%d uses checked)" % b
 
 # The one that got away: WorkflowTable forwards RunTable's signals, so a row
 # closed under it has to reach the service like any other.
-wt = (REPO / "WorkflowTable.qml").read_text()
+wt = (UI / "WorkflowTable.qml").read_text()
 check("WorkflowTable forwards every signal RunTable emits",
       all(("signal " + s) in wt and ("on" + s[0].upper() + s[1:]) in wt
           for s in ("openUrl", "toggleDetail", "detailRequested", "detailCancelled")))
@@ -131,7 +134,7 @@ check("nothing of ours shadows a name QQuickItem already has",
 # the panel declares readonly, fails silently at run time ("Cannot assign to
 # read-only property"), and the panel is left without it.
 widget = (REPO / "BarWidget.qml").read_text()
-panel = (REPO / "Panel.qml").read_text()
+panel = (UI / "Panel.qml").read_text()
 writable = set(re.findall(r"^\s*property\s+(?:alias\s+|[\w<>.]+\s+)(\w+)", panel, re.M))
 readonly = set(re.findall(r"^\s*readonly\s+property\s+(?:alias\s+|[\w<>.]+\s+)(\w+)", panel, re.M))
 handed = sorted(set(re.findall(r"panelLoader\.item\.(\w+)\s*=(?!=)", widget)))
@@ -156,8 +159,8 @@ check("... and says so before the settings it applies to",
 
 # Opening and closing one job. The panel keeps what is open, because a refresh
 # rebuilds the lists; a job it has never heard of follows JobDetail's default.
-detail = (REPO / "JobDetail.qml").read_text()
-table = (REPO / "RunTable.qml").read_text()
+detail = (UI / "JobDetail.qml").read_text()
+table = (UI / "RunTable.qml").read_text()
 check("a job that failed opens by itself",
       '_status(g && g.status) === "failed"' in detail)
 check("a closed job shows neither its tasks nor its message",
@@ -183,7 +186,7 @@ check("every table that shows job details can toggle one",
 
 # A step that has not started yet. Both backends report "pending"; it used to
 # fall through to "unknown", so "waiting its turn" looked like "no idea".
-icon = (REPO / "StatusIcon.qml").read_text()
+icon = (UI / "StatusIcon.qml").read_text()
 check("the icon knows a pending step", 'if (s === "pending") return "pending"' in icon)
 check("...draws it its own way", 'kind === "pending"' in icon)
 check("...and keeps it muted, like the other states that are not news",
@@ -199,8 +202,22 @@ for name in ("azure_devops", "job_detail"):
 check("a job and a step each have a link control",
       'objectName: "jobLink"' in detail and 'objectName: "stepLink"' in detail)
 check("...and no link means no clickable icon", detail.count('active: root._url(') == 2)
-check("...the icon keeps its place either way, so the durations line up",
-      "readonly property real linkWidth" in detail and detail.count("root.linkWidth") == 4)
+check("...the icon sits in a Link cell of its own, so nothing shifts when a row has no link",
+      detail.count("width: root._linkCol") == 2
+      and "width: root._linkCol - Style.space(4)" in detail
+      and detail.count("anchors.horizontalCenter: parent.horizontalCenter") == 2)
+
+# A job's time belongs under the table's Time heading, not beside its link.
+check("a job and a step each put their time in the Time column",
+      detail.count("width: root._timeW") == 2
+      and 'objectName: "jobTime"' in detail and 'objectName: "taskTime"' in detail)
+check("...measured with the table's own column shares",
+      all(x in detail for x in ("width * 0.46", "width * 0.17", "width * 0.11", "width * 0.15")))
+check("...which are the ones RunHeader draws the headings with",
+      all(x in (REPO / "ui" / "RunHeader.qml").read_text()
+          for x in ("_w * 0.46", "_w * 0.17", "_w * 0.11", "_w * 0.15")))
+check("...and a step's name gives back its own indent, so the columns stay in line",
+      "root._nameW(Style.space(23))" in detail and "root._nameW(0)" in detail)
 # The row's own click area opens and closes the job, so it has to sit BELOW the
 # row: declared after it, it would swallow the clicks on the link icon.
 check("the job's click area is declared before its row, not over it",
@@ -208,5 +225,67 @@ check("the job's click area is declared before its row, not over it",
 check("the click travels to the host through the table's existing link path",
       "signal openUrl(string url)" in detail
       and "onOpenUrl: function(url) { root.openUrl(url) }" in table)
+
+
+# Opening config.json hands the path to Omarchy's own editor launcher, so the
+# person gets the terminal and editor they picked in Setup > Defaults. Omarchy
+# 4.6 ships bin/omarchy-launch-editor; the name this used before,
+# omarchy-launch-config-editor, is gone, and execDetached on a path that does
+# not exist fails silently — the click simply did nothing.
+service_src = (REPO / "Service.qml").read_text()
+check("both names Omarchy has used are looked for",
+      '"/usr/share/omarchy/bin/omarchy-launch-editor"' in service_src
+      and '"/usr/share/omarchy/bin/omarchy-launch-config-editor"' in service_src)
+check("...the one 4.6 ships is tried first",
+      service_src.index('bin/omarchy-launch-editor"')
+      < service_src.index('bin/omarchy-launch-config-editor"'))
+check("...by asking whether the file is there, as the notify check does",
+      '["/usr/bin/test", "-x", _launcherPaths[_launcherTried]]' in service_src)
+check("...and nothing is opened until one is found",
+      "if (!launcher) return" in panel)
+check("the row is hidden when this machine has neither",
+      'root.service.editorLauncher !== ""' in panel)
+check("...and the path is shown instead, so the tab still says where to look",
+      'objectName: "configPathFallback"' in panel
+      and 'root.service.editorLauncher === ""' in panel
+      and 'root.service.configPath : ""' in panel)
+check("...with nothing to click, since there is nothing to open it with",
+      "configPathFallback" in panel
+      and "MouseArea" not in panel.split('objectName: "configPathFallback"')[1].split("\n                }\n                }")[0])
+check("the path comes from the helper that owns it, not from input",
+      "Quickshell.execDetached([launcher, root.service.configPath])" in panel
+      and 'root.service._pluginDir + "/config.json"' not in panel)
+# config.json must live outside the plugin folder: Omarchy watches that folder
+# and reloads every plugin on any write inside it, so a toggle there would tear
+# the shell's plugins down and build them again.
+cfgpath_src = (SCRIPTS / "config_path.py").read_text()
+check("the config file lives in the person's own config directory",
+      'APP_ID = "io.github.heinsk.devops-monitor"' in cfgpath_src
+      and 'os.environ.get("XDG_CONFIG_HOME"' in cfgpath_src
+      and "os.path.isabs(base)" in cfgpath_src)
+check("...and the panel is told the real path by that helper",
+      "scripts/config_path.py" in service_src and "root.configPath =" in service_src)
+for name in ("read_config.py", "write_config.py"):
+    src = (SCRIPTS / name).read_text()
+    check("%s no longer builds the path itself" % name,
+          "from config_path import" in src
+          and 'parent.parent / "config.json"' not in src, name)
+check("...and goes as its own argument, so no shell re-reads it",
+      "Quickshell.execDetached([launcher, " in panel)
+
+
+# Where the files live. Service.qml reads its own folder as the plugin
+# directory (scripts, config.json, assets all hang off it), so it stays at the
+# root with the entry point and with Notifier, which the service builds.
+root_qml = sorted(p.name for p in REPO.glob("*.qml"))
+check("only the entry point and the service live at the root",
+      root_qml == ["BarWidget.qml", "Notifier.qml", "Service.qml"], root_qml)
+check("the views are in ui/", len(list(UI.glob("*.qml"))) > 20, len(list(UI.glob("*.qml"))))
+check("the widget pulls the views in", 'import "ui"' in widget)
+check("...and loads the panel from there", 'Qt.resolvedUrl("ui/Panel.qml")' in widget)
+check("the manifest still points at the file at the root",
+      json.loads((REPO / "manifest.json").read_text())["entryPoints"]["barWidget"] == "BarWidget.qml")
+check("icons are still looked for in the plugin's own assets folder, not in ui/",
+      '"../assets/"' in (UI / "ProviderIcon.qml").read_text())
 
 finish()

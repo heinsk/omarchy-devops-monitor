@@ -16,7 +16,10 @@ omarchy-restart-shell
 
 ## 2. Configure
 
-Create or edit `~/.config/omarchy/plugins/io.github.heinsk.devops-monitor/config.json`.
+Create or edit `~/.config/io.github.heinsk.devops-monitor/config.json` (not the
+copy inside the plugin folder: Omarchy reloads every plugin when that folder
+changes). Upgrading from an earlier version needs no step — the first run
+copies your old file across.
 Nothing is enabled after installing, so turn on only the providers whose CLI you
 have; the steps below cover each one:
 
@@ -282,8 +285,10 @@ repository's last 30 runs) are shown.
   all.
 - On the **Configuration** tab, the switch next to each provider enables
   or disables it and saves the choice to `providers.<name>` in
-  `config.json`. If `config.json` is a symlink the panel refuses to write
-  and shows an error; edit the file by hand instead.
+  `config.json`. The panel stays open while it does: the file is outside
+  the folder Omarchy watches, so the switch does not reload the shell. If
+  `config.json` is a symlink the panel refuses to write and shows an
+  error; edit the file by hand instead.
 - With `development.mockData` enabled both providers run in mock mode
   regardless of the switches.
 

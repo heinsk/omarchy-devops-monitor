@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Refuses a commit message that names an assistant or carries its trailer.
+#
+# Enable it once per clone:   git config core.hooksPath .githooks
+set -u
+
+BAD='claude|anthropic\.com|co-authored-by|generated with'
+
+# Report the offending lines with their numbers, skipping git's own "#" lines.
+found=$(grep -nEi "$BAD" "$1" | grep -vE '^[0-9]+:[[:space:]]*#') || exit 0
+
+printf '\ncommit-msg: the message names an assistant; remove these lines:\n%s\n\n' "$found" >&2
+exit 1

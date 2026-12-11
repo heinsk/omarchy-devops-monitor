@@ -173,6 +173,54 @@ Item {
     // True when desktop alerts are switched on AND can be delivered; the UI shows its controls only then.
     readonly property bool notificationsUsable: notifyConfig.enabled === true && notifyDelivery === "ready"
 
+    // Omarchy renamed the helper that opens a file in the editor the person
+    // picked: 4.6 ships omarchy-launch-editor, and before that it was
+    // omarchy-launch-config-editor. Whichever is on this machine is the one
+    // used, so the panel works on both; execDetached says nothing when a path
+    // does not exist, so asking first is the only way to know. "" means
+    // neither is there, and the panel then offers no dead click.
+    readonly property var _launcherPaths: [
+        "/usr/share/omarchy/bin/omarchy-launch-editor",
+        "/usr/share/omarchy/bin/omarchy-launch-config-editor"
+    ]
+    property string editorLauncher: ""
+    property int _launcherTried: 0
+
+    function _probeLauncher() {
+        if (_launcherTried >= _launcherPaths.length) return
+        launcherProbe.command = ["/usr/bin/test", "-x", _launcherPaths[_launcherTried]]
+        launcherProbe.running = true
+    }
+
+    Process {
+        id: launcherProbe
+        running: false
+        onExited: function(exitCode) {
+            if (exitCode === 0) {
+                root.editorLauncher = root._launcherPaths[root._launcherTried]
+                return
+            }
+            root._launcherTried += 1
+            root._probeLauncher()
+        }
+    }
+
+    // Where config.json actually lives: the person's own config directory,
+    // not the plugin folder (Omarchy watches that one and reloads every
+    // plugin on any write inside it). scripts/config_path.py owns the rule
+    // and the one-time copy across, and prints the path, so the panel never
+    // has to guess it. Empty until the helper answers.
+    property string configPath: ""
+
+    Process {
+        id: configPathProbe
+        running: false
+        stdout: StdioCollector {
+            waitForEnd: true
+            onStreamFinished: root.configPath = String(text).trim()
+        }
+    }
+
     Process {
         id: notifyProbe
         running: false
@@ -347,6 +395,10 @@ Item {
 
     Component.onCompleted: {
         notifyProbe.running = true
+        configPathProbe.command = ["/usr/bin/python3",
+                                   root._pluginDir + "/scripts/config_path.py"]
+        configPathProbe.running = true
+        root._probeLauncher()
         root._readState()
         root.refresh()
     }

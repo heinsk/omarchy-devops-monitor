@@ -1,9 +1,15 @@
 #!/usr/bin/python3
 """
 scripts/write_config.py
-Safely toggle one boolean in this plugin's own config.json: a provider flag
+Safely toggle one boolean in this plugin's config.json: a provider flag
 (providers.<name>) or the master switch of the desktop alerts
 (notifications.enabled).
+
+The file written is the one in the person's own config directory (see
+scripts/config_path.py), never the copy inside the plugin folder: Omarchy
+watches that folder and reloads every plugin on any write there. If the
+person's file cannot be created, this refuses to write rather than falling
+back to the watched copy.
 
 Usage:  write_config.py <azureDevOps|kubernetes|github|notifications> <true|false>
 
@@ -26,7 +32,11 @@ from __future__ import annotations
 import copy, json, os, re, stat, sys, tempfile
 from pathlib import Path
 
-MAX_CONFIG_BYTES = 256 * 1024  # 256 KB, same as read_config.py
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from config_path import (  # noqa: E402
+    MAX_CONFIG_BYTES, ConfigPathError, ensure_config,
+)
+
 ALLOWED_PROVIDERS = ("azureDevOps", "kubernetes", "github")
 NOTIFICATIONS = "notifications"          # argument that selects notifications.enabled
 
@@ -38,8 +48,6 @@ def _target(name: str) -> tuple[str, str]:
     if name == NOTIFICATIONS:
         return "notifications", "enabled"
     raise WriteError("unknown provider")
-
-CONFIG_PATH = Path(__file__).parent.parent / "config.json"
 
 
 class WriteError(Exception):
@@ -179,7 +187,10 @@ def main(argv: list[str]) -> int:
         sys.stderr.write("usage: write_config.py <provider|notifications> <true|false>")
         return 2
     try:
-        apply(CONFIG_PATH, argv[1], argv[2] == "true")
+        apply(ensure_config(), argv[1], argv[2] == "true")
+    except ConfigPathError as e:
+        sys.stderr.write(str(e))
+        return 1
     except WriteError as e:
         sys.stderr.write(str(e))
         return 1

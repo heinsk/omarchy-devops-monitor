@@ -1,7 +1,13 @@
 #!/usr/bin/python3
 """
 scripts/read_config.py
-Safely read this plugin's own config.json.
+Safely read this plugin's config.json.
+
+The file lives in the person's own config directory, not in the plugin
+folder -- see scripts/config_path.py for why and for the one-time copy
+across. If it cannot be created there, the plugin's bundled copy is read
+instead, so the panel still shows the shipped defaults rather than
+nothing at all.
 
 Reads at most MAX_CONFIG_BYTES from a regular file only -- refuses to
 follow through to special files (FIFOs, character/block devices) even
@@ -15,9 +21,10 @@ from __future__ import annotations
 import os, stat, sys
 from pathlib import Path
 
-MAX_CONFIG_BYTES = 256 * 1024  # 256 KB
-
-CONFIG_PATH = Path(__file__).parent.parent / "config.json"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from config_path import (  # noqa: E402
+    BUNDLED_PATH, MAX_CONFIG_BYTES, ConfigPathError, ensure_config,
+)
 
 
 def _fail(reason: str) -> None:
@@ -70,7 +77,13 @@ def read_config_safely(path: Path, max_bytes: int) -> bytes | None:
 
 
 def main() -> int:
-    data = read_config_safely(CONFIG_PATH, MAX_CONFIG_BYTES)
+    try:
+        path = ensure_config()
+    except ConfigPathError:
+        # Nothing writable in the person's config directory: fall back to the
+        # copy that ships with the plugin, which is read, never written.
+        path = BUNDLED_PATH
+    data = read_config_safely(path, MAX_CONFIG_BYTES)
     if data is None:
         return 1
     sys.stdout.buffer.write(data)
