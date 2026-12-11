@@ -22,6 +22,10 @@ once, because the copy is published with a hard link, which fails if the
 destination exists: a later plugin update that rewrites the bundled file
 cannot undo the person's settings.
 
+The folder is checked on every call: it must be owned by the person and not
+writable by anyone else (a real folder left too open is closed to 0700; a
+symlinked one, as Stow or chezmoi leave, is followed but refused if open).
+
 Run with no arguments it prints the path, which is how the panel knows what to
 show and what to open.
 """
@@ -57,6 +61,38 @@ def _is_regular_file(path: Path) -> bool:
         return False
 
 
+def _check_folder(folder: Path) -> None:
+    """The folder must be ours and closed to other users, as state_store.py
+    requires of its own: whoever can write here decides which organisation,
+    clusters and repositories the plugin queries."""
+    st = os.stat(str(folder))               # follows a symlink (Stow, chezmoi)
+    if not stat.S_ISDIR(st.st_mode):
+        raise ConfigPathError(f"{folder} is not a directory")
+    if st.st_uid != os.geteuid():
+        raise ConfigPathError(f"{folder} is not owned by you")
+    if st.st_mode & 0o022:
+        if os.path.islink(str(folder)):     # the real folder is not ours to chmod
+            raise ConfigPathError(f"{folder} can be written by other users")
+        os.chmod(str(folder), 0o700)        # our own folder left too open: close it
+
+
+def _read_bundled() -> bytes:
+    """The plugin's shipped config.json, read through one descriptor so what
+    is checked is what is read (a path checked and then opened can be swapped
+    for a FIFO in between, and the read would block)."""
+    fd = os.open(str(BUNDLED_PATH), os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_CONFIG_BYTES:
+            raise ConfigPathError("the plugin's own config.json is not usable")
+        data = os.read(fd, MAX_CONFIG_BYTES + 1)
+    finally:
+        os.close(fd)
+    if len(data) > MAX_CONFIG_BYTES:
+        raise ConfigPathError("the plugin's own config.json is too large")
+    return data
+
+
 def ensure_config() -> Path:
     """Return the person's config.json, copying the plugin's across once.
 
@@ -65,19 +101,14 @@ def ensure_config() -> Path:
     refuse to write.
     """
     target = config_path()
-    if _is_regular_file(target):
-        return target
-
     folder = target.parent
     try:
         os.makedirs(str(folder), mode=0o700, exist_ok=True)
-        if os.path.islink(str(folder)) or not os.path.isdir(str(folder)):
-            raise ConfigPathError(f"{folder} is not a directory")
+        _check_folder(folder)
+        if _is_regular_file(target):
+            return target
 
-        st = os.stat(str(BUNDLED_PATH))
-        if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_CONFIG_BYTES:
-            raise ConfigPathError("the plugin's own config.json is not usable")
-        data = BUNDLED_PATH.read_bytes()
+        data = _read_bundled()
 
         # Written whole to a private (0600) temporary file, then linked into
         # place: the real name never holds half a config, and the link fails
@@ -92,7 +123,7 @@ def ensure_config() -> Path:
         finally:
             os.unlink(tmp)
     except OSError as e:
-        raise ConfigPathError(f"{target} could not be created ({e.strerror or 'error'})")
+        raise ConfigPathError(f"{target} could not be set up ({e.strerror or 'error'})")
     return target
 
 

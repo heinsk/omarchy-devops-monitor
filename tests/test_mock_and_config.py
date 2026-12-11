@@ -95,6 +95,89 @@ p = subprocess.run([sys.executable, str(tmp / "scripts" / "config_path.py")], ca
                    env=dict(HOME=str(tmp), PATH="/usr/bin:/bin", XDG_CONFIG_HOME="relative/dir"))
 check("a relative XDG_CONFIG_HOME is ignored", p.returncode == 0 and p.stdout.strip() == str(cfg), p.stdout)
 
+
+# ── the folder the file lives in is checked on every call ────────────────────
+# Whoever can write there decides which organisation, clusters and repositories
+# get queried, so it must be the person's own and closed to everyone else.
+def fresh_home():
+    shutil.rmtree(tmp / ".config", ignore_errors=True)
+    shutil.rmtree(tmp / "dotfiles", ignore_errors=True)
+    bundled.write_text(json.dumps(BASE, indent=2) + "\n")
+
+
+fresh_home()
+cfg.parent.mkdir(parents=True)
+cfg.parent.chmod(0o777)
+rc, out, err = tool("read_config.py")
+check("a folder that was already too open is closed to 0700 and used",
+      rc == 0 and oct(cfg.parent.stat().st_mode & 0o777) == "0o700" and cfg.is_file(),
+      oct(cfg.parent.stat().st_mode))
+
+# A symlinked folder (GNU Stow, chezmoi) is followed: the file is created in
+# the real one, even before the file exists.
+fresh_home()
+(tmp / "dotfiles").mkdir(mode=0o755)
+(tmp / ".config").mkdir()
+cfg.parent.symlink_to(tmp / "dotfiles")
+rc, out, err = tool("read_config.py")
+check("a symlinked folder is followed and the file is created in the real one",
+      rc == 0 and (tmp / "dotfiles" / "config.json").is_file(), err)
+rc, out, err = tool("write_config.py", "github", "true")
+check("...and a toggle writes there too",
+      rc == 0 and json.loads((tmp / "dotfiles" / "config.json").read_text())["providers"]["github"] is True, err)
+
+# ...but not when other users can write to it, and its mode is not ours to change.
+fresh_home()
+(tmp / "dotfiles").mkdir(mode=0o755)
+(tmp / "dotfiles").chmod(0o777)
+(tmp / ".config").mkdir()
+cfg.parent.symlink_to(tmp / "dotfiles")
+rc, out, err = tool("read_config.py")
+check("a symlinked folder that others can write is refused: the shipped file is read instead",
+      rc == 0 and not (tmp / "dotfiles" / "config.json").exists(), err)
+rc, out, err = tool("write_config.py", "github", "true")
+check("...and a toggle writes nothing",
+      rc != 0 and not (tmp / "dotfiles" / "config.json").exists()
+      and oct((tmp / "dotfiles").stat().st_mode & 0o777) == "0o777", err)
+
+# A folder that belongs to someone else (only provable as root, which can chown).
+if os.geteuid() == 0:
+    fresh_home()
+    cfg.parent.mkdir(parents=True)
+    os.chown(cfg.parent, 12345, 12345)
+    rc, out, err = tool("write_config.py", "github", "true")
+    check("a folder owned by another user is refused", rc != 0 and "not owned by you" in err, err)
+
+# The shipped file is read through one descriptor. If a path were checked and
+# then opened, swapping it for a FIFO in between would block the read for ever:
+# make os.stat claim a regular file while the real one is a FIFO.
+fresh_home()
+fifo = tmp / "fifo-config.json"
+os.mkfifo(fifo)
+probe = (
+    "import os, sys\n"
+    "sys.path.insert(0, %r)\n"
+    "import config_path\n"
+    "from pathlib import Path\n"
+    "config_path.BUNDLED_PATH = Path(%r)\n"
+    "real_stat, regular = os.stat, %r\n"
+    "os.stat = lambda p, *a, **k: real_stat(regular) if str(p) == %r else real_stat(p, *a, **k)\n"
+    "try:\n"
+    "    config_path.ensure_config()\n"
+    "except config_path.ConfigPathError as e:\n"
+    "    print('refused')\n"
+) % (str(tmp / "scripts"), str(fifo), str(bundled), str(fifo))
+try:
+    p = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, timeout=10,
+                       env={"HOME": str(tmp), "PATH": "/usr/bin:/bin"})
+    blocked, said = False, p.stdout.strip()
+except subprocess.TimeoutExpired:
+    blocked, said = True, "timeout"
+check("a shipped file swapped for a FIFO after the check is refused, not read for ever",
+      not blocked and said == "refused", said)
+os.unlink(fifo)
+fresh_home()
+
 put()
 rc, out, err = tool("read_config.py")
 check("read_config prints the file", rc == 0 and json.loads(out) == BASE, err)

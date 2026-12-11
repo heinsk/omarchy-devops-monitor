@@ -21,6 +21,12 @@ new directory cannot be created, the plugin falls back to reading the shipped
 file and the switches on the Configuration tab report the error instead of
 writing anywhere.
 
+The folder is checked every time the file is read: it must belong to you and
+not be writable by other users. A folder of yours that was left too open is
+closed to `0700`. A symlinked folder (GNU Stow, chezmoi) is followed, but is
+refused if other users can write to it, and then the plugin behaves as in the
+previous paragraph.
+
 No provider is enabled in the file the plugin ships with: each one needs the
 CLI you already use for it (`az`, `kubectl`, `gh`), so turn on the ones you
 have. The example below has Azure DevOps on.
