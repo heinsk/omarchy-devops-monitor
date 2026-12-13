@@ -62,6 +62,7 @@ from urllib.parse import quote
 
 PROVIDER  = "kubernetes"
 MOCK_FILE = Path(__file__).parent.parent / "mock" / "kubernetes.json"
+MOCK_HISTORY_FILE = Path(__file__).parent.parent / "mock" / "kubernetes-history.json"
 
 MAX_STDOUT_BYTES = 512 * 1024   # 512 KB — producer-side cap for small queries
 MAX_PAGE_BYTES   = 16 * 1024 * 1024   # 16 MB — cap for ONE page of a list (read as it arrives)
@@ -844,6 +845,13 @@ def fetch_context(context: str, include: set[str] | None = None,
         },
     }
 
+    # Total container restarts of the pods counted above, for the history. Left out
+    # when the pod list could not be read: a partial total would look like a drop.
+    if not pods_err and cluster_status != "offline":
+        result["restarts"] = sum(_as_int(cs.get("restartCount"))
+                                 for pod in pods
+                                 for cs in _list_of_dicts(_dict(pod.get("status")).get("containerStatuses"), MAX_CONTAINERS))
+
     result["issues"] = issues[:MAX_ISSUES]
     if len(issues) > MAX_ISSUES:
         result["issuesTotal"] = len(issues)
@@ -910,6 +918,12 @@ def _fit(payload: dict) -> str | None:
         return output
     clusters = payload.get("clusters")
     if isinstance(clusters, list):
+        for c in clusters:                      # the history is the most optional detail
+            if isinstance(c, dict):
+                c.pop("history", None)
+        output = json.dumps(payload)
+        if len(output.encode()) <= MAX_OUTPUT_BYTES:
+            return output
         for c in clusters:
             if isinstance(c, dict) and "namespaces" in c:
                 c["namespacesTotal"] = c.get("namespacesTotal", len(c["namespaces"]))
@@ -998,6 +1012,9 @@ def main() -> int:
     parser.add_argument("--all-contexts", action="store_true", help="Query all kubeconfig contexts")
     parser.add_argument("--namespace", action="append", default=[],
                         help="Only count these namespaces (repeatable; use --namespace=NAME)")
+    parser.add_argument("--history", action="store_true",
+                        help="Record this reading in the history and add each cluster's last 24 hours "
+                             "(see history_store.py). With --mock: show the demo history, write nothing")
     parser.add_argument("--exclude-namespace", action="append", default=[],
                         help="Ignore these namespaces (repeatable; wins over --namespace)")
     args = parser.parse_args()
@@ -1014,7 +1031,13 @@ def main() -> int:
                        error_code="no_context", notice=_notice_no_context())
             return 0
         try:
-            emit(json.loads(MOCK_FILE.read_text()))
+            payload = json.loads(MOCK_FILE.read_text())
+            if args.history:
+                demo = json.loads(MOCK_HISTORY_FILE.read_text())
+                for c in payload.get("clusters", []):
+                    if isinstance(c, dict) and c.get("name") in demo:
+                        c["history"] = demo[c["name"]]
+            emit(payload)
         except Exception as exc:
             emit_error(f"Failed to load mock file: {exc}")
         return 0
@@ -1061,6 +1084,12 @@ def main() -> int:
 
     # ── Fetch each context ─────────────────────────────────────────────────────
     clusters = [fetch_context(ctx, include, exclude) for ctx in contexts]
+    if args.history:
+        from history_store import record_and_view   # only now: nothing is written without --history
+        views = record_and_view(clusters)
+        for c in clusters:
+            if c["name"] in views:
+                c["history"] = views[c["name"]]
 
     # ── Normalize and emit ─────────────────────────────────────────────────────
     emit(normalize(clusters))

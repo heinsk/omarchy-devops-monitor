@@ -19,6 +19,8 @@ python3 tests/test_notices.py     # a single test file
 | `test_k8s_large.py` | Big clusters: paged reads, memory / object / page / time caps, hostile objects and context names |
 | `test_hardening.py` | Text from the services is stripped of control, zero-width and bidirectional characters; Azure DevOps links must point to a real Azure DevOps host (no `user@` tricks); a failed state write leaves no temporary file |
 | `test_state_store.py` | The silence state file: private permissions, symlinks refused, corrupt or huge files ignored, concurrent writers |
+| `test_history_store.py` | The Kubernetes history: slots, gaps as "no data", 24-hour retention, restarts by difference (counter going down, no baseline), clock-aligned hourly blocks, nothing from the cluster stored, private permissions, symlinks refused, corrupt / hostile / oversized files, the size cap and concurrent writers |
+| `test_k8s_history.py` | `kubernetes.py --history`: what is recorded and what the panel gets, offline clusters, a failed pod query, mock mode writes nothing, a broken state folder never breaks the payload |
 | `test_job_detail.py` | Jobs, tasks and error messages (Azure DevOps timeline and releases, GitHub jobs and annotations): parsing, caps, text cleaning, argument validation, read-only requests, mock mode |
 | `test_mock_and_config.py` | Mock mode of the three providers; `read_config.py` and `write_config.py` (symlink, invalid JSON, size) |
 

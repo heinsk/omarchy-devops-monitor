@@ -80,6 +80,18 @@
 - Reads nodes, pods and deployments per context with `kubectl get --raw`, one page of 50 objects at a time (size-capped, slimmed on arrival, `kubectl` memory-limited; see `scripts/kubernetes.py`)
 - Builds the list of things needing attention (not-ready nodes, pods and deployments, with the reason) and a per-namespace breakdown, capped at 20 issues / 50 namespaces per cluster
 - Supports `--context`, `--all-contexts`, `--namespace=NAME`, `--exclude-namespace=NAME` (validated, max 50 each; exclusion wins) and `--mock`
+- Adds the cluster's total container restarts (`restarts`), left out when the pod list could not be read
+- With `--history` it also records the reading and adds each cluster's last 24 hours (see below); without it nothing is written. With `--mock --history` it shows a fixed demo history and writes nothing
+
+### `scripts/history_store.py`
+
+- Keeps how each Kubernetes cluster and namespace has been over the last 24 hours, in `history.json` next to `state.json`
+- Time is cut into 30-minute slots (48 kept). A slot stores, per cluster, the worst state seen and the container restarts counted in it, and per namespace the worst state seen. A missing slot means "no data" (the shell was not running), which is not the same as a failure
+- Restarts are the growth of the cluster's counter between two readings; with no reading in the last 15 minutes there is no baseline, and a counter that went down (pods deleted) counts as zero
+- Never stored: pod names, annotations, error messages, credentials. Namespace names are, and are checked against Kubernetes' naming rule when written and when read
+- Same safety rules as the silences (private folder and file, no symlinks, lock, atomic rename), a 768 KiB cap, and every value validated on the way back in. A file that is corrupt, too big or of another version is replaced by an empty history and the panel says so
+- An unchanged file is rewritten at most every 5 minutes. A problem with the history becomes a short message in the cluster's view; it never stops the rest of the data
+- `history_store.py clear` deletes the recorded history
 
 ### `scripts/github_actions.py`
 
@@ -190,6 +202,7 @@ io.github.heinsk.devops-monitor/
 |   |-- read_config.py   <- hardened reader
 |   |-- write_config.py  <- hardened single-boolean writer
 |   |-- state_store.py   <- silences
+|   |-- history_store.py <- 24-hour Kubernetes history
 |   |-- azure_devops.py  <- Azure DevOps CLI wrapper
 |   |-- kubernetes.py    <- kubectl wrapper
 |   |-- github_actions.py <- gh wrapper
@@ -197,16 +210,18 @@ io.github.heinsk.devops-monitor/
 +-- mock/
     |-- azure-devops.json
     |-- kubernetes.json
+    |-- kubernetes-history.json <- demo history for mock mode
     +-- github-actions.json
 ```
 
-The two files the plugin writes are both **outside** this folder, because
+The files the plugin writes are all **outside** this folder, because
 Omarchy watches it with inotify and reloads every plugin when anything in it
 changes:
 
 ```
 ~/.config/io.github.heinsk.devops-monitor/config.json   <- the configuration
 ~/.local/state/io.github.heinsk.devops-monitor/state.json <- silences
+~/.local/state/io.github.heinsk.devops-monitor/history.json <- Kubernetes history (24 h)
 ```
 
 `scripts/config_path.py` owns the first path. It honours `$XDG_CONFIG_HOME`
