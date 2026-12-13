@@ -127,7 +127,12 @@ Kubernetes clusters use their own columns: **Cluster**, **Status** (`Healthy` / 
 
 - **Needs attention** appears under a cluster when something is not healthy. It names the node, pod or deployment, its namespace, the reason (`CrashLoopBackOff`, `ImagePullBackOff`, `OOMKilled`, `Evicted`, `Pending`, `NotReady`, a node under memory/disk pressure, ...) and the restart count. Failed items are red, items that are not ready yet are yellow.
 - **Pods by namespace** is collapsed by default and shows how many namespaces have problems. Click it to see only the namespaces with problems; **Show all** opens the full list (problems first) in a fixed-height area with its own scroll, so a cluster with dozens of namespaces never makes the panel grow.
+- **Last 24 hours** (since 0.4.0) appears under each cluster row: 48 half-hour blocks (green healthy, yellow warning, red failed; an outlined block means no data, because the shell was not running) and, below, the container restarts of each block. Hover a block to see its time, state and restarts. Each namespace row also gets a 24-block hourly strip. The history is recorded on this computer while the panel or the bar is running, sampled every 5 minutes.
 - To watch only some namespaces, set `kubernetes.namespaces` (include) and/or `kubernetes.excludeNamespaces` (exclude; wins over include) in `config.json`. The Configuration tab shows the active filter.
+
+### Kubernetes history
+
+On by default; the **Kubernetes history** card on the Configuration tab has the **Record history** switch (it writes `history.enabled`) and **Clear history**. It keeps 24 hours in `history.json` next to `state.json` (private file, 0600, in a 0700 folder under `$XDG_STATE_HOME`). It stores only the cluster names, severities, restart counts and namespace names: never pod names, images, messages or credentials. Turn it off and the panel looks exactly as in 0.3.9. Details in [`docs/configuration.md`](docs/configuration.md#history).
 
 ### Notices: what to do next
 
@@ -315,7 +320,7 @@ They cover the three provider scripts with test doubles for `az`, `kubectl` and 
 - All subprocess output is treated as untrusted input.
 - Cluster data is read in bounded pieces: Kubernetes lists are fetched page by page (`kubectl get --raw`, 50 objects per request), each page is size-capped, every object is reduced to a few short fields as soon as it arrives, and the `kubectl` process runs with a 1 GiB memory limit. A cluster with huge annotations cannot make the plugin (or `kubectl`) exhaust memory.
 - Links are opened in the browser only after two checks (the script and the panel): HTTPS, a real Azure DevOps host or `github.com`, no user information (`https://dev.azure.com:443@evil.com/` is refused), no spaces or control characters. Names and messages from the services are reduced to printable text (no control, zero-width or bidirectional-override characters) before they are shown or sent in a notification.
-- Desktop alerts are opt-in (`notifications.enabled`), are sent with `notify-send` as an argument array (no shell) and their text is cleaned first. Silences are the only thing the plugin stores outside its config: a small private file (`state.json`, mode 0600, in a 0700 folder) in `$XDG_STATE_HOME`; it holds provider names and times only. Copy buttons (setup commands, run links, error messages) put text on the clipboard with `wl-copy` and nothing in the panel runs the copied text; a link is copied only if it passes the same check as the Open link icon. Job details are read on demand with GET-only requests (`scripts/job_detail.py`).
+- Desktop alerts are opt-in (`notifications.enabled`), are sent with `notify-send` as an argument array (no shell) and their text is cleaned first. Silences and the Kubernetes history are the only things the plugin stores outside its config: two small private files (`state.json` and `history.json`, mode 0600, in a 0700 folder) in `$XDG_STATE_HOME`; `state.json` holds provider names and times only, `history.json` holds counts and severity (see [Kubernetes history](#kubernetes-history)). Copy buttons (setup commands, run links, error messages) put text on the clipboard with `wl-copy` and nothing in the panel runs the copied text; a link is copied only if it passes the same check as the Open link icon. Job details are read on demand with GET-only requests (`scripts/job_detail.py`).
 - Scripts run with your user permissions — review the code before installing.
 
 ---
@@ -326,7 +331,7 @@ They cover the three provider scripts with test doubles for `az`, `kubectl` and 
 omarchy plugin remove io.github.heinsk.devops-monitor
 ```
 
-If you silenced notifications, the plugin also left one small private file, which you can delete: `~/.local/state/io.github.heinsk.devops-monitor/` (or the same folder under `$XDG_STATE_HOME`).
+If you silenced notifications or kept the Kubernetes history, the plugin also left small private files, which you can delete: `~/.local/state/io.github.heinsk.devops-monitor/` (or the same folder under `$XDG_STATE_HOME`).
 
 ---
 

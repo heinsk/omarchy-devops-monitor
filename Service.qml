@@ -33,6 +33,13 @@ Item {
     // default: nothing is sent until the person sets notifications.enabled.
     property var notifyConfig: ({ enabled: false, providers: ["azureDevOps", "kubernetes", "github"],
                                   onRecovery: false, branches: [], maxPerHour: 5 })
+    // ── Kubernetes history (v0.4.0) ───────────────────────────────────────────
+    // On unless config.json says history.enabled = false. The shipped config.json
+    // does not carry the key (it must not change between versions), so the default
+    // lives here.
+    property bool historyEnabled: true
+    property string historyError: ""   // non-empty when the history could not be cleared
+    property bool historyClearing: false
     // Silenced providers: name -> epoch seconds when the silence ends, or -1 = until unmuted.
     property var muted: ({})
     property string muteError: ""      // non-empty when a silence could not be saved to disk
@@ -140,6 +147,7 @@ Item {
             root._config = cfg
             root._applyIntervals(cfg)
             root._applyNotifications(cfg)
+            root._applyHistory(cfg)
 
             var waiting = root._waiters
             root._waiters = []
@@ -297,6 +305,13 @@ Item {
                 .substring(0, 200)
             root.toggleError = reason
             root.toggling = false
+            if (root._toggledProvider === "history") {
+                // The history switch changes what the Kubernetes script returns, so
+                // show the new value and read Kubernetes again.
+                if (exitCode === 0) root.historyEnabled = root._pendingHistory
+                root.refreshProvider("kubernetes")
+                return
+            }
             if (root._toggledProvider === "notifications") {
                 // The master switch needs no provider refresh: show the new value
                 // right away. The next config read re-applies what is on disk.
@@ -313,6 +328,24 @@ Item {
     }
     property string _toggledProvider: ""
     property bool _pendingNotifications: false
+    property bool _pendingHistory: true
+
+    // ── Clearing the history ───────────────────────────────────────────────────
+    property string _historyClearErr: ""
+    Process {
+        id: historyClearer
+        running: false
+        stderr: StdioCollector {
+            waitForEnd: true
+            onStreamFinished: root._historyClearErr = text
+        }
+        onExited: function(exitCode) {
+            root.historyClearing = false
+            root.historyError = exitCode === 0 ? "" : String(root._historyClearErr || "could not clear the history")
+                .replace(/[^\x20-\x7E]/g, "").substring(0, 120)
+            root.refreshProvider("kubernetes")
+        }
+    }
 
     // ── Per-provider timers ────────────────────────────────────────────────────
     // Intervals come from refresh.azureDevOps / .kubernetes / .github in
@@ -753,6 +786,30 @@ Item {
         toggleWriter.running = true
     }
 
+    // Persist history.enabled in config.json (same hardened writer as the other switches).
+    function setHistoryEnabled(enabled) {
+        if (toggling) return
+        toggling = true
+        toggleError = ""
+        _toggleErr = ""
+        _toggledProvider = "history"
+        _pendingHistory = enabled === true
+        toggleWriter.command = ["/usr/bin/python3",
+                                root._pluginDir + "/scripts/write_config.py",
+                                "history", enabled === true ? "true" : "false"]
+        toggleWriter.running = true
+    }
+
+    // Delete everything recorded so far; recording starts again from the next reading.
+    function clearHistory() {
+        if (historyClearing) return
+        historyClearing = true
+        historyError = ""
+        _historyClearErr = ""
+        historyClearer.command = ["/usr/bin/python3", root._pluginDir + "/scripts/history_store.py", "clear"]
+        historyClearer.running = true
+    }
+
     // ── Internals ──────────────────────────────────────────────────────────────
 
     function _readState() {
@@ -802,6 +859,12 @@ Item {
                 out.maxPerHour = Math.max(1, Math.min(30, Math.round(n.maxPerHour)))
         }
         notifyConfig = out
+    }
+
+    // Only an explicit false turns the history off.
+    function _applyHistory(cfg) {
+        var h = cfg && cfg.history
+        historyEnabled = !(h && typeof h === "object" && !Array.isArray(h) && h.enabled === false)
     }
 
     // Problems shown on the bar, counted from the same data the panel draws.
@@ -957,6 +1020,8 @@ Item {
                         }
                     }
                 }
+                // The history (recorded by the script, or the demo one in mock mode).
+                if (root.historyEnabled) k8sArgs.push("--history")
                 kubernetesProcess.command = k8sArgs
                 kubernetesProcess.running = true
             } else {

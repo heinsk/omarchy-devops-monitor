@@ -1537,6 +1537,144 @@ Panel {
                         }
                     }
 
+                    // Kubernetes history: the last 24 hours kept on this computer (nothing from the clusters
+                    // is stored except counts and severity). Hidden for people without the Kubernetes provider.
+                    SectionCard {
+                        id: historyCard
+                        objectName: "historyCard"
+                        tint: root.barForeground
+                        spacing: Style.space(6)
+                        visible: !!root.service && root.service.kubernetes.status !== "disabled"
+                        property bool confirming: false
+
+                        Text {
+                            text: "KUBERNETES HISTORY"
+                            color: root.barForeground
+                            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                            font.pixelSize: Style.font.caption
+                            font.bold: true
+                            opacity: 0.4
+                        }
+
+                        Row {
+                            spacing: Style.space(10)
+                            leftPadding: Style.space(8)
+                            Text {
+                                text: "Record history"
+                                width: Style.space(120)
+                                color: root.barForeground
+                                font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                                font.pixelSize: Style.font.body
+                                opacity: 0.7
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            Text {
+                                objectName: "historyState"
+                                text: root.service && root.service.historyEnabled ? "On" : "Off"
+                                color: root.service && root.service.historyEnabled ? "#4ec94e" : "#585b70"
+                                font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                                font.pixelSize: Style.font.caption
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            ProviderToggle {
+                                objectName: "historyToggle"
+                                anchors.verticalCenter: parent.verticalCenter
+                                checked: !!root.service && root.service.historyEnabled
+                                busy: !root.service || root.service.toggling
+                                onToggled: function(v) { root.service.setHistoryEnabled(v) }
+                            }
+                        }
+
+                        Repeater {
+                            model: [
+                                { label: "Keeps", value: "24 hours" },
+                                { label: "Sample every", value: "5 minutes, while the panel or the bar is running" },
+                                { label: "Stored in", value: "~/.local/state/io.github.heinsk.devops-monitor/history.json" },
+                                { label: "Saves", value: "Only counts and severity, never names of pods, images or messages" }
+                            ]
+                            delegate: Row {
+                                spacing: Style.space(10)
+                                leftPadding: Style.space(8)
+                                Text {
+                                    textFormat: Text.PlainText
+                                    text: modelData.label
+                                    width: Style.space(120)
+                                    color: root.barForeground
+                                    font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                                    font.pixelSize: Style.font.body
+                                    opacity: 0.7
+                                }
+                                Text {
+                                    textFormat: Text.PlainText
+                                    text: modelData.value
+                                    width: historyCard.width - Style.space(150) - Style.space(20)
+                                    wrapMode: Text.WordWrap
+                                    color: root.barForeground
+                                    font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                                    font.pixelSize: Style.font.body
+                                    opacity: 0.8
+                                }
+                            }
+                        }
+
+                        Row {
+                            visible: !historyCard.confirming
+                            leftPadding: Style.space(8)
+                            ActionButton {
+                                objectName: "historyClear"
+                                label: "Clear history"
+                                tint: "#f38ba8"
+                                fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
+                                busy: !root.service || root.service.historyClearing
+                                onClicked: historyCard.confirming = true
+                            }
+                        }
+
+                        Column {
+                            visible: historyCard.confirming
+                            spacing: Style.space(6)
+                            leftPadding: Style.space(8)
+                            Text {
+                                textFormat: Text.PlainText
+                                text: "Delete the recorded history of all clusters? It cannot be undone."
+                                width: historyCard.width - Style.space(20)
+                                wrapMode: Text.WordWrap
+                                color: root.barForeground
+                                font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                                font.pixelSize: Style.font.body
+                            }
+                            Row {
+                                spacing: Style.space(8)
+                                ActionButton {
+                                    objectName: "historyCancel"
+                                    label: "Cancel"
+                                    tint: root.barForeground
+                                    fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
+                                    onClicked: historyCard.confirming = false
+                                }
+                                ActionButton {
+                                    objectName: "historyConfirm"
+                                    label: "Delete history"
+                                    tint: "#f38ba8"
+                                    fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
+                                    onClicked: { historyCard.confirming = false; root.service.clearHistory() }
+                                }
+                            }
+                        }
+
+                        Text {
+                            textFormat: Text.PlainText
+                            visible: !!root.service && root.service.historyError !== ""
+                            text: "The history could not be cleared: " + (root.service ? root.service.historyError : "")
+                            color: "#f9e2af"
+                            wrapMode: Text.WordWrap
+                            width: parent.width
+                            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                            font.pixelSize: Style.font.caption
+                            leftPadding: Style.space(8)
+                        }
+                    }
+
                     // Auto-refresh
                     SectionCard {
                         tint: root.barForeground

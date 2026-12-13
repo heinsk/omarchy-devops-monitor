@@ -8,6 +8,8 @@ Item {
     id: root
 
     property var ns: ({})
+    // The namespace's last 24 hours, 24 hourly blocks (see MiniStrip); empty = none.
+    property string history: ""
     property real maxPods: 1
     property color textColor: "white"
     property var fontFamily: Style.font.family
@@ -20,6 +22,7 @@ Item {
     readonly property bool depsPartial: depsReady < depsTotal
     readonly property bool healthy: ns.severity === "healthy"
     readonly property real podScale: Math.max(1, maxPods)
+    readonly property bool hasHistory: history.length === 24
 
     height: Math.ceil(Style.font.body * 1.8)
 
@@ -32,7 +35,7 @@ Item {
     }
     Text {
         x: Style.space(26)
-        width: parent.width * 0.26
+        width: parent.width * (root.hasHistory ? 0.20 : 0.26)
         textFormat: Text.PlainText
         text: root.ns.name || ""
         elide: Text.ElideRight
@@ -44,8 +47,8 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
     }
     Item {
-        x: parent.width * 0.34
-        width: parent.width * 0.30
+        x: parent.width * (root.hasHistory ? 0.27 : 0.34)
+        width: parent.width * (root.hasHistory ? 0.12 : 0.30)
         height: Style.space(8)
         anchors.verticalCenter: parent.verticalCenter
 
@@ -67,7 +70,7 @@ Item {
         }
     }
     Text {
-        x: parent.width * 0.68
+        x: parent.width * (root.hasHistory ? 0.41 : 0.68)
         width: parent.width * 0.14
         textFormat: Text.PlainText
         text: root.podsReady + "/" + root.podsTotal + " pods"
@@ -78,14 +81,24 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
     }
     Text {
-        x: parent.width * 0.84
-        width: parent.width * 0.16
+        x: parent.width * (root.hasHistory ? 0.56 : 0.84)
+        width: parent.width * (root.hasHistory ? 0.11 : 0.16)
         textFormat: Text.PlainText
         text: root.depsReady + "/" + root.depsTotal + " dep"
         color: root.depsPartial ? "#f9e2af" : root.textColor
         opacity: 0.7
         font.family: root.fontFamily
         font.pixelSize: Style.font.caption
+        anchors.verticalCenter: parent.verticalCenter
+    }
+    MiniStrip {
+        objectName: "namespaceStrip"
+        visible: root.hasHistory
+        x: parent.width * 0.69
+        width: parent.width * 0.30
+        height: Style.space(12)
+        blocks: root.hasHistory ? root.history : ""
+        textColor: root.textColor
         anchors.verticalCenter: parent.verticalCenter
     }
 }

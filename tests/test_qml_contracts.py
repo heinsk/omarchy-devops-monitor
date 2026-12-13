@@ -288,4 +288,20 @@ check("the manifest still points at the file at the root",
 check("icons are still looked for in the plugin's own assets folder, not in ui/",
       '"../assets/"' in (UI / "ProviderIcon.qml").read_text())
 
+# ── Kubernetes history (0.4.0) ────────────────────────────────────────────────
+svc = (REPO / "Service.qml").read_text()
+panel_src = (UI / "Panel.qml").read_text()
+check("the history is on unless config.json says history.enabled = false",
+      "h.enabled === false" in svc and "property bool historyEnabled: true" in svc)
+check("--history is only sent when the history is on", 'if (root.historyEnabled) k8sArgs.push("--history")' in svc)
+check("the switch goes through the same hardened config writer as the others",
+      '"history", enabled === true' in svc)
+check("Clear history only runs history_store.py clear", '"/scripts/history_store.py", "clear"' in svc)
+check("Clear history asks for confirmation first",
+      "historyCard.confirming = true" in panel_src and "root.service.clearHistory()" in panel_src
+      and panel_src.index("historyCard.confirming = true") < panel_src.index("root.service.clearHistory()"))
+check("history text is always drawn as plain text", "textFormat: Text.PlainText\n        text: root.errorText" in (UI / "HistoryStrip.qml").read_text())
+check("the shipped config.json has no history key (it must not change between versions)",
+      "history" not in json.loads((REPO / "config.json").read_text()))
+
 finish()

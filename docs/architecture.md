@@ -139,6 +139,11 @@
 - `ProviderSummary` reads the data the provider already produced (nothing is fetched): status, number of projects / repos / clusters and run counts (Azure DevOps, GitHub) or failed / warning issues (Kubernetes). Numbers are bounded and strings cleaned again; for an offline provider it shows the notice title or the error text. It is clipped to the room left by the Silence control
 - `CollapseAllBar` has the two pills and only emits `collapseAll()` / `expandAll()`
 
+### `HistoryStrip.qml` / `MiniStrip.qml` / `HistoryBlock.qml` / `ActionButton.qml`
+
+- Draw the `history` object of a cluster (see `docs/providers.md`): `HistoryStrip` is the 48-block strip with the restart bars, axis, hover tooltip and the one-line states (collecting, file replaced, error); `MiniStrip` is the 24-block strip of a namespace row; `HistoryBlock` is one block (an outlined block means no data). They only read data and never write anything. `ActionButton` is the small button of the Kubernetes history card (Clear history, with a confirmation in `Panel.qml`).
+- `Service.qml` owns `historyEnabled` (on unless `history.enabled === false`), `setHistoryEnabled()` (through `write_config.py history true|false`) and `clearHistory()` (`history_store.py clear`).
+
 ### `K8sClusterDetail.qml` / `K8sIssueRow.qml` / `NamespaceRow.qml`
 
 - Shown under each cluster's counters: **Needs attention** (one `K8sIssueRow` per issue) and a collapsible **Pods by namespace** (one `NamespaceRow` per namespace)
@@ -196,6 +201,7 @@ io.github.heinsk.devops-monitor/
 |   |-- Panel.qml        <- popup UI
 |   |-- RunTable.qml, RunRow.qml, WorkflowTable.qml, JobDetail.qml  <- pipelines, jobs and steps
 |   |-- K8sClusterDetail.qml, K8sIssueRow.qml, NamespaceRow.qml, NamespaceChips.qml  <- Kubernetes detail views
+|   |-- HistoryStrip.qml, MiniStrip.qml, HistoryBlock.qml, ActionButton.qml           <- Kubernetes history
 |   +-- ...              <- the rest of the components
 |-- scripts/
 |   |-- config_path.py   <- where config.json lives, and the one-time copy out

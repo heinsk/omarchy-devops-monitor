@@ -170,10 +170,23 @@ How it behaves:
 
 - An alert is sent only when an item **changes** to a failing state. The first reading after the shell starts is the baseline and never notifies; offline readings are ignored.
 - Alerts are sent with `notify-send` (package `libnotify`, `/usr/bin/notify-send`), which talks to your notification server (mako on Omarchy) over the standard D-Bus interface. The plugin checks at startup that it exists and the Configuration tab shows **Delivery: notify-send found / not found**. Without it desktop alerts are disabled: the **Silence** controls are hidden, the Notifications card says "Unavailable — notify-send not found" and nothing is sent, while the panel and the bar counter keep working.
-- **Silence**: with notifications on, each provider header has a **Silence** control (1 hour, until 08:00, indefinitely). Problems that appear while silenced are consumed silently, so unmuting never replays them. Silences are kept in `$XDG_STATE_HOME/io.github.heinsk.devops-monitor/state.json` (default `~/.local/state/...`), a private file (0600) in a private folder (0700); the plugin never writes anything else outside its own config.
+- **Silence**: with notifications on, each provider header has a **Silence** control (1 hour, until 08:00, indefinitely). Problems that appear while silenced are consumed silently, so unmuting never replays them. Silences are kept in `$XDG_STATE_HOME/io.github.heinsk.devops-monitor/state.json` (default `~/.local/state/...`), a private file (0600) in a private folder (0700); the plugin writes outside its own config only this file and the Kubernetes history (`history.json`, see below).
 - The bar shows a problem count (`! 7`) and the tooltip lists the count per provider.
 - The Configuration tab has a **Desktop alerts** switch under **Notifications** (shown only when `notify-send` exists). It writes `notifications.enabled` in `config.json` the same way the provider switches write `providers.*`, and a config without a `notifications` block gets `{ "enabled": true }`. The other settings are shown read-only; edit them in `config.json`.
 - **Testing with mock data:** Omarchy reloads a plugin whenever a file inside its folder changes, and after a reload the first reading is the new baseline, so editing `mock/*.json` in place never produces an alert. Keep the mock outside the folder and link it: `cp mock/azure-devops.json ~/azure-devops-mock.json && mv mock/azure-devops.json mock/azure-devops.json.orig && ln -s ~/azure-devops-mock.json mock/azure-devops.json`, then edit the copy in your home folder.
+
+### `history`
+
+The last 24 hours of every Kubernetes cluster. **On unless you set `"enabled": false`**: the shipped `config.json` does not contain this block (it must not change between versions), so a config without it records the history.
+
+```json
+"history": { "enabled": true }
+```
+
+- The Configuration tab has a **Record history** switch under **Kubernetes history**. It writes `history.enabled` the same way the provider switches write `providers.*`; a config without a `history` block gets `{ "enabled": false }` or `{ "enabled": true }` and nothing else changes. **Clear history** (with a confirmation) runs `scripts/history_store.py clear` and recording starts again from the next reading.
+- Recording happens in `scripts/kubernetes.py --history`, only while the shell runs, at most once per refresh. Resolution: 30 minutes (48 blocks, 24 h). Per cluster and block it keeps the worst state, the growth of the container restart counter and the worst state of up to 30 namespaces. It never keeps pod names, images, messages or credentials.
+- The file is `$XDG_STATE_HOME/io.github.heinsk.devops-monitor/history.json` (default `~/.local/state/...`), private (0600) in a private folder (0700), at most 768 KiB and 20 clusters. A file that cannot be read (corrupt, too large, from another version) is replaced by an empty one and the panel says so for 24 hours; if the folder cannot be used the cluster card says "History is not available (state folder)" and everything else keeps working.
+- Removing the plugin: delete `history.json` (and the folder if empty) as you would `state.json`.
 
 ### `development`
 
