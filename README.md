@@ -254,7 +254,7 @@ so install only the one you want and enable it in the Configuration tab.
 
 ### Azure DevOps (optional)
 
-The plugin reads your existing Azure CLI session: it needs the Azure CLI (`az`) with its `azure-devops` extension, and `az login --allow-no-subscriptions` (**no Azure subscription is needed**; add `--tenant TENANT_ID` if your account has several directories). The plugin never stores credentials. Installation and sign-in steps are in [`docs/setup.md`](docs/setup.md#3-connect-azure-devops).
+The plugin reads your existing `az` session: it needs the `az` CLI with its `azure-devops` extension, signed in with `az login --allow-no-subscriptions`. It never stores credentials. The three steps are in [`docs/setup.md`](docs/setup.md#3-connect-azure-devops).
 
 ### Kubernetes (optional)
 

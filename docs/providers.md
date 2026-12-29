@@ -20,9 +20,9 @@
 **Requirements:**
 - `azure-cli` — `yay -S azure-cli`
 - `azure-devops` extension — `az extension add --name azure-devops`
-- Signed in with `az login --allow-no-subscriptions` (add `--tenant TENANT_ID` for accounts with several directories or multi-factor errors). Details, and why a personal access token only works in one case, in [`docs/setup.md`](setup.md#3-connect-azure-devops-optional).
+- Signed in with `az login --allow-no-subscriptions` (add `--tenant TENANT_ID` for accounts with several directories or multi-factor errors). Steps in [`docs/setup.md`](setup.md#3-connect-azure-devops-optional).
 
-**How the sign-in is detected:** the script does not check the Azure account with `az account show`, because a personal access token sign-in (`az devops login`) has no `az` account at all. It runs the real queries; when every query of every target fails with the `azure-devops` extension's "Before you can run Azure DevOps commands" message, it returns the not-signed-in notice below.
+**How the sign-in is detected:** the script does not check the session with `az account show`; the real queries decide. When every query of every target fails with the `azure-devops` extension's "Before you can run Azure DevOps commands" message, it returns the not-signed-in notice below.
 
 **Supports multiple targets** (organizations and projects):
 
