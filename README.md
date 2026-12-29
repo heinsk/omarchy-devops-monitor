@@ -6,7 +6,7 @@ An [Omarchy](https://omarchy.org/) bar plugin that gives you a single, always-vi
 
 | Provider | What it shows | Needs |
 |----------|---------------|-------|
-| **Azure DevOps** | Latest run of each pipeline (status, previous run, duration, branch) and the state of each release | `az` CLI + `azure-devops` extension, signed in with `az login` |
+| **Azure DevOps** | Latest run of each pipeline (status, previous run, duration, branch) and the state of each release | `az` CLI + `azure-devops` extension, signed in with `az login --allow-no-subscriptions` or a personal access token |
 | **Kubernetes** *(optional)* | Health of each context: nodes, pods and deployments ready; what is failing (pod, reason, restarts); pods per namespace, with an optional namespace filter | `kubectl` + kubeconfig |
 | **GitHub Actions** *(optional)* | Latest run of each workflow of the repositories you list (status, previous run, duration, branch) | GitHub CLI (`gh`) signed in with `gh auth login` |
 
@@ -254,7 +254,7 @@ so install only the one you want and enable it in the Configuration tab.
 
 ### Azure DevOps (optional)
 
-The plugin reads your existing Azure CLI session: it needs the Azure CLI (`az`) with its `azure-devops` extension, and you must be signed in with `az login`. It never stores credentials. Installation and sign-in steps are in [`docs/setup.md`](docs/setup.md#3-connect-azure-devops).
+The plugin reads your existing Azure CLI session: it needs the Azure CLI (`az`) with its `azure-devops` extension, and a sign-in that Azure DevOps accepts: `az login --allow-no-subscriptions` or a personal access token (`az devops login`). **No Azure subscription is needed**. The plugin never stores credentials. Installation and sign-in steps are in [`docs/setup.md`](docs/setup.md#3-connect-azure-devops).
 
 ### Kubernetes (optional)
 

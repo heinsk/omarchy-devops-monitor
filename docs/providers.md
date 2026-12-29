@@ -15,12 +15,14 @@
 
 ## Azure DevOps (`scripts/azure_devops.py`)
 
-**Authentication:** existing `az` / `az devops` CLI session — no credentials stored.
+**Authentication:** existing `az` / `az devops` CLI session — no credentials stored by the plugin. Any sign-in Azure DevOps accepts works, and **no Azure subscription is needed**.
 
 **Requirements:**
 - `azure-cli` — `yay -S azure-cli`
 - `azure-devops` extension — `az extension add --name azure-devops`
-- Logged in — `az login`
+- Signed in, one of: `az login --allow-no-subscriptions` (add `--tenant TENANT_ID` for accounts with several directories or multi-factor errors), or a personal access token with `az devops login --organization https://dev.azure.com/YOUR_ORG`. Details in [`docs/setup.md`](setup.md#3-connect-azure-devops-optional).
+
+**How the sign-in is detected:** the script does not check the Azure account with `az account show`, because that is about Azure, not Azure DevOps: a personal access token sign-in (`az devops login`) has no Azure account at all and still works. It runs the real queries; when every query of every target fails with the `azure-devops` extension's "Before you can run Azure DevOps commands" message, it returns the not-signed-in notice below.
 
 **Supports multiple targets** (organizations and projects):
 
@@ -215,12 +217,12 @@ When a provider cannot work, its script adds a `notice` next to the usual `statu
 ```json
 {
   "status": "offline",
-  "error": "Not logged in to Azure — run: az login",
+  "error": "Not signed in to Azure DevOps — run: az login --allow-no-subscriptions",
   "notice": {
     "kind": "setup",
-    "title": "Not signed in to Azure",
-    "message": "The Azure CLI is installed, but there is no active session.",
-    "steps": [{ "label": "Sign in", "command": "az login" }],
+    "title": "Not signed in to Azure DevOps",
+    "message": "Azure DevOps accepts any sign-in that works at dev.azure.com; an Azure subscription is not needed. Pick one:",
+    "steps": [{ "label": "Sign in with your Microsoft account", "command": "az login --allow-no-subscriptions" }],
     "footer": "The panel checks again on the next refresh."
   }
 }
