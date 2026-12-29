@@ -12,10 +12,9 @@ Usage:
                     [--target ORG PROJECT [--target ORG2 PROJECT2 ...]]
 
 Authentication:
-    Uses the existing `az` / `az devops` CLI session: `az login` (an Azure
-    subscription is not needed, `--allow-no-subscriptions` is enough) or a
-    personal access token from `az devops login`. No credentials are stored
-    or printed by this plugin.
+    Uses the existing `az` / `az devops` CLI session: `az login
+    --allow-no-subscriptions` (an Azure subscription is not needed). No
+    credentials are stored or printed by this plugin.
 
 Dependencies:
     - azure-cli  (az)
@@ -995,11 +994,10 @@ def _notice_extension_missing() -> dict:
 def _notice_not_logged_in() -> dict:
     return make_notice(
         "setup", "Not signed in to Azure DevOps",
-        "Azure DevOps accepts any sign-in that works at dev.azure.com; an Azure subscription is not needed. "
-        "Pick one:",
+        "An Azure subscription is not needed, but az login must be run with --allow-no-subscriptions; "
+        "without it az saves no session for an account that has none.",
         [("Sign in with your Microsoft account", "az login --allow-no-subscriptions"),
          ("Several tenants, or error AADSTS50076 (MFA)", "az login --allow-no-subscriptions --tenant TENANT_ID"),
-         ("Or sign in with a personal access token", "az devops login --organization https://dev.azure.com/YOUR_ORG"),
          ("No browser on this machine?", "az login --allow-no-subscriptions --use-device-code")],
         "The panel checks again on the next refresh.")
 

@@ -50,12 +50,11 @@ check("azure: extension missing", j["notice"]["title"] == "Azure DevOps extensio
 f.write("no_login", "1")
 rc, j, out, err = run_script("azure_devops", ["--target", "https://dev.azure.com/o", "p"], fake=f, tools=("az",))
 f.remove("no_login")
-check("azure: not signed in (no subscription needed, tenant and token variants offered)",
+check("azure: not signed in (no subscription needed, tenant and device-code variants offered)",
       j["notice"]["title"] == "Not signed in to Azure DevOps"
       and [s["command"] for s in j["notice"]["steps"]] == [
           "az login --allow-no-subscriptions",
           "az login --allow-no-subscriptions --tenant TENANT_ID",
-          "az devops login --organization https://dev.azure.com/YOUR_ORG",
           "az login --allow-no-subscriptions --use-device-code"], out[:300]); valid(j["notice"], "azure no login")
 check("azure: ...and the plain error says how to sign in", j["error"] == "Not signed in to Azure DevOps — run: az login --allow-no-subscriptions", out[:200])
 # A sign-in that has no Azure account (az account show fails, e.g. a personal access token) still works.

@@ -49,10 +49,9 @@ have; the steps below cover each one:
 No provider is on after installing: turn on the ones you use. Skip this step
 if you do not watch Azure Pipelines.
 
-The plugin reads Azure DevOps through the Azure CLI (`az pipelines ...`), so it
-works with any sign-in that `az` can use for Azure DevOps. **You do not need an
-Azure subscription**: if you can sign in at dev.azure.com, one of the two ways
-below works. The plugin never asks for, stores or prints a password or token.
+The plugin reads Azure DevOps through the Azure CLI (`az pipelines ...`). **You do
+not need an Azure subscription**, but you must sign in the way described below.
+The plugin never asks for, stores or prints a password or token.
 
 ### Install Azure CLI
 
@@ -61,17 +60,17 @@ yay -S azure-cli
 az extension add --name azure-devops
 ```
 
-### Sign in (choose one)
-
-**A. With your Microsoft account** (recommended)
+### Sign in
 
 ```bash
 az login --allow-no-subscriptions
 ```
 
-`--allow-no-subscriptions` is what makes this work for an account that has no
-Azure subscription. Without it, `az login` can end with `No subscriptions found`
-even though Azure DevOps would have worked.
+Why the flag: without it, `az login` ends with `No subscriptions found` for an
+account that has no Azure subscription and **saves no session at all** (it is
+the Azure CLI that stops there, not the plugin). With the flag it saves a
+tenant-level session for every directory that signed in, and the Azure DevOps
+extension tries each of them against your organization.
 
 - Your account belongs to several directories (tenants), or `az login` fails with
   `AADSTS50076` (a directory that requires multi-factor authentication): sign in
@@ -83,36 +82,33 @@ even though Azure DevOps would have worked.
 
   `TENANT_ID` is that directory's ID (your Azure DevOps administrator can tell
   you; it is also shown in the Azure DevOps organization settings, Microsoft Entra).
-  Without `--tenant`, `az login` tries every directory of the account and stops
-  at the ones that ask for extra authentication.
+  Without `--tenant`, `az login` goes through every directory of the account and
+  the ones that ask for extra authentication fail.
 - No browser on this machine: add `--use-device-code`.
 
-**B. With a personal access token (PAT)**
+### Personal access token (limited)
 
-Create the token at dev.azure.com (User settings, Personal access tokens) with
-read-only scopes (Build: Read, Release: Read), then:
-
-```bash
-az devops login --organization https://dev.azure.com/YOUR_ORG
-```
-
-`az` asks for the token and keeps it itself; the plugin does not. Guest users of
-an organization can only use this way (Microsoft's documentation).
-
-Limits: the plugin runs `az` with its own minimal environment (`HOME`, `PATH`
-and `AZURE_CONFIG_DIR=~/.azure`). It does not read `AZURE_DEVOPS_EXT_PAT` and it
-does not pass your desktop session to `az`, so a token that `az` keeps only in a
-desktop keyring may not be visible to the plugin. If the panel still says "Not
-signed in to Azure DevOps" after `az devops login`, use way A.
+`az devops login --organization https://dev.azure.com/YOUR_ORG` (token created at
+dev.azure.com, User settings, Personal access tokens, read-only scopes) is the way for guest
+users of an organization, but it only works with the plugin in one case. The
+extension keeps the token in the desktop keyring when there is one, and in the file
+`~/.azure/azuredevops/personalAccessTokens` only when the keyring cannot be used.
+The plugin runs `az` with its own minimal environment (`HOME`, `PATH`,
+`AZURE_CONFIG_DIR=~/.azure`) and does not pass your desktop session, so it can read
+the file but not the keyring, and it does not read `AZURE_DEVOPS_EXT_PAT`. If that
+file does not exist after `az devops login`, the plugin cannot see your token.
 
 ### Verify
 
-The same command the plugin runs must work in your terminal:
+Run exactly what the plugin runs, with the environment the plugin gives `az`:
 
 ```bash
-az pipelines runs list --org https://dev.azure.com/YOUR_ORG --project YOUR_PROJECT --top 1
-az extension show --name azure-devops
+env -i HOME="$HOME" PATH=/usr/local/bin:/usr/bin:/bin AZURE_CONFIG_DIR="$HOME/.azure" \
+  az pipelines runs list --org https://dev.azure.com/YOUR_ORG --project YOUR_PROJECT --top 1
 ```
+
+If this prints a pipeline run (or an empty list), the plugin can read it too. If it
+says `Before you can run Azure DevOps commands...`, sign in again as above.
 
 ### Test
 
@@ -127,10 +123,10 @@ python3 ~/.config/omarchy/plugins/io.github.heinsk.devops-monitor/scripts/azure_
 |---------|-----|
 | `az CLI not found` | `yay -S azure-cli` |
 | `az devops extension not installed` | `az extension add --name azure-devops` |
-| `Not signed in to Azure DevOps` | Sign in with A or B above. The panel shows the commands with a Copy button |
+| `Not signed in to Azure DevOps` | `az login --allow-no-subscriptions` (see Sign in). The panel shows the commands with a Copy button |
 | `az login` ends with `No subscriptions found` | Add `--allow-no-subscriptions` |
-| `AADSTS50076` / multi-factor authentication required | `az login --allow-no-subscriptions --tenant TENANT_ID` (see A) |
-| Empty pipeline list | Verify org/project names; run the `az pipelines runs list` command from "Verify" manually |
+| `AADSTS50076` / multi-factor authentication required | `az login --allow-no-subscriptions --tenant TENANT_ID` |
+| Empty pipeline list | Verify org/project names; run the command from "Verify" manually |
 | Status shows "Unknown" | Azure DevOps API quirk — the script checks both `status` and `result` fields automatically |
 
 ## 4. Connect Kubernetes (optional)
