@@ -80,8 +80,10 @@ extension tries each of them against your organization.
   az login --allow-no-subscriptions --tenant TENANT_ID
   ```
 
-  `TENANT_ID` is that directory's ID (your Azure DevOps administrator can tell
-  you; it is also shown in the Azure DevOps organization settings, Microsoft Entra).
+  `TENANT_ID` is that directory's ID. In Azure DevOps open Organization settings,
+  then Microsoft Entra: the page names the directory your organization is connected
+  to and shows its **Tenant Id**. (If the page does not exist, the organization is
+  not connected to a directory.)
   Without `--tenant`, `az login` goes through every directory of the account and
   the ones that ask for extra authentication fail.
 - No browser on this machine: add `--use-device-code`.
