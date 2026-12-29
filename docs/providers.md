@@ -15,14 +15,14 @@
 
 ## Azure DevOps (`scripts/azure_devops.py`)
 
-**Authentication:** existing `az` / `az devops` CLI session — no credentials stored by the plugin. **No Azure subscription is needed.**
+**Authentication:** existing `az` / `az devops` CLI session — no credentials stored by the plugin. Sign in with `az login --allow-no-subscriptions`.
 
 **Requirements:**
 - `azure-cli` — `yay -S azure-cli`
 - `azure-devops` extension — `az extension add --name azure-devops`
 - Signed in with `az login --allow-no-subscriptions` (add `--tenant TENANT_ID` for accounts with several directories or multi-factor errors). Details, and why a personal access token only works in one case, in [`docs/setup.md`](setup.md#3-connect-azure-devops-optional).
 
-**How the sign-in is detected:** the script does not check the Azure account with `az account show`, because that is about Azure, not Azure DevOps: a personal access token sign-in (`az devops login`) has no Azure account at all. It runs the real queries; when every query of every target fails with the `azure-devops` extension's "Before you can run Azure DevOps commands" message, it returns the not-signed-in notice below.
+**How the sign-in is detected:** the script does not check the Azure account with `az account show`, because a personal access token sign-in (`az devops login`) has no `az` account at all. It runs the real queries; when every query of every target fails with the `azure-devops` extension's "Before you can run Azure DevOps commands" message, it returns the not-signed-in notice below.
 
 **Supports multiple targets** (organizations and projects):
 
@@ -221,7 +221,7 @@ When a provider cannot work, its script adds a `notice` next to the usual `statu
   "notice": {
     "kind": "setup",
     "title": "Not signed in to Azure DevOps",
-    "message": "An Azure subscription is not needed, but az login must be run with --allow-no-subscriptions; without it az saves no session for an account that has none.",
+    "message": "Run az login with --allow-no-subscriptions: without it az saves no session for an account that has no subscriptions.",
     "steps": [{ "label": "Sign in with your Microsoft account", "command": "az login --allow-no-subscriptions" }],
     "footer": "The panel checks again on the next refresh."
   }

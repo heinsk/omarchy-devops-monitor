@@ -49,11 +49,11 @@ have; the steps below cover each one:
 No provider is on after installing: turn on the ones you use. Skip this step
 if you do not watch Azure Pipelines.
 
-The plugin reads Azure DevOps through the Azure CLI (`az pipelines ...`). **You do
-not need an Azure subscription**, but you must sign in the way described below.
-The plugin never asks for, stores or prints a password or token.
+The plugin reads Azure DevOps through the `az` CLI (`az pipelines ...`), so you
+must sign in the way described below. The plugin never asks for, stores or prints
+a password or token.
 
-### Install Azure CLI
+### Install the CLI
 
 ```bash
 yay -S azure-cli
@@ -67,8 +67,8 @@ az login --allow-no-subscriptions
 ```
 
 Why the flag: without it, `az login` ends with `No subscriptions found` for an
-account that has no Azure subscription and **saves no session at all** (it is
-the Azure CLI that stops there, not the plugin). With the flag it saves a
+account that has no subscriptions and **saves no session at all** (it is
+`az` that stops there, not the plugin). With the flag it saves a
 tenant-level session for every directory that signed in, and the Azure DevOps
 extension tries each of them against your organization.
 
@@ -95,8 +95,8 @@ dev.azure.com, User settings, Personal access tokens, read-only scopes) is the w
 users of an organization, but it only works with the plugin in one case. The
 extension keeps the token in the desktop keyring when there is one, and in the file
 `~/.azure/azuredevops/personalAccessTokens` only when the keyring cannot be used.
-The plugin runs `az` with its own minimal environment (`HOME`, `PATH`,
-`AZURE_CONFIG_DIR=~/.azure`) and does not pass your desktop session, so it can read
+The plugin runs `az` with its own minimal environment (`HOME`, `PATH` and the
+`~/.azure` folder) and does not pass your desktop session, so it can read
 the file but not the keyring, and it does not read `AZURE_DEVOPS_EXT_PAT`. If that
 file does not exist after `az devops login`, the plugin cannot see your token.
 

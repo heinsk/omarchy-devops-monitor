@@ -13,8 +13,7 @@ Usage:
 
 Authentication:
     Uses the existing `az` / `az devops` CLI session: `az login
-    --allow-no-subscriptions` (an Azure subscription is not needed). No
-    credentials are stored or printed by this plugin.
+    --allow-no-subscriptions`. No credentials are stored or printed by this plugin.
 
 Dependencies:
     - azure-cli  (az)
@@ -405,10 +404,8 @@ def check_az_devops() -> tuple[str | None, str | None, str | None]:
         return str(exc), "missing_dependency", "azure-cli"
 
 
-# There is deliberately no "az account show" check. That command is about Azure
-# (Entra ID) sessions, but Azure DevOps also works with a personal access token
-# from `az devops login`, which has no Azure account at all. The real queries
-# decide: when az devops says nobody is signed in, the panel shows the sign-in
+# There is deliberately no "az account show" check. A personal access token from
+# `az devops login` has no `az` account at all. The real queries decide: when az devops says nobody is signed in, the panel shows the sign-in
 # notice (see main()).
 NOT_SIGNED_IN = "Before you can run Azure DevOps commands"   # fixed text printed by the az devops extension
 MSG_NOT_SIGNED_IN = "Not signed in to Azure DevOps — run: az login --allow-no-subscriptions"
@@ -994,8 +991,8 @@ def _notice_extension_missing() -> dict:
 def _notice_not_logged_in() -> dict:
     return make_notice(
         "setup", "Not signed in to Azure DevOps",
-        "An Azure subscription is not needed, but az login must be run with --allow-no-subscriptions; "
-        "without it az saves no session for an account that has none.",
+        "Run az login with --allow-no-subscriptions: without it az saves no session "
+        "for an account that has no subscriptions.",
         [("Sign in with your Microsoft account", "az login --allow-no-subscriptions"),
          ("Several tenants, or error AADSTS50076 (MFA)", "az login --allow-no-subscriptions --tenant TENANT_ID"),
          ("No browser on this machine?", "az login --allow-no-subscriptions --use-device-code")],
