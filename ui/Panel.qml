@@ -1175,6 +1175,8 @@ Panel {
                     readonly property bool azureEnabled: !!configTab.providers.azureDevOps
                     readonly property bool k8sEnabled: !!configTab.providers.kubernetes
                     readonly property bool ghEnabled: !!configTab.providers.github
+                    readonly property bool nothingEnabled: !configTab.azureEnabled
+                        && !configTab.k8sEnabled && !configTab.ghEnabled
                     readonly property var ghRepos: (configTab.cfg.github && Array.isArray(configTab.cfg.github.repos)) ? configTab.cfg.github.repos : []
                     readonly property var k8sConfig: configTab.cfg.kubernetes || {}
                     readonly property var k8sContexts: k8sConfig.contexts || []
@@ -1249,6 +1251,38 @@ Panel {
                             wrapMode: Text.WordWrap
                             font.family: root.bar ? root.bar.fontFamily : Style.font.family
                             font.pixelSize: Style.font.body
+                        }
+                    }
+
+                    // Nothing enabled yet (the first visit after installing):
+                    // the file is the way in, so its button comes first and
+                    // says what to do. Once one provider is on, the same
+                    // button sits at the end of the tab instead.
+                    SectionCard {
+                        objectName: "firstEditConfig"
+                        visible: configTab.nothingEnabled
+                        tint: root.barForeground
+                        spacing: Style.space(10)
+
+                        Text {
+                            text: "No provider is active yet. Turn one on below, or edit the "
+                                + "file to add your project, cluster or repositories."
+                            textFormat: Text.PlainText
+                            color: root.barForeground
+                            opacity: 0.8
+                            width: parent.width
+                            wrapMode: Text.WordWrap
+                            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                            font.pixelSize: Style.font.body
+                        }
+                        ConfigEditButton {
+                            objectName: "openConfigFirst"
+                            visible: !!root.service && root.service.editorLauncher !== ""
+                                     && root.service.configPath !== ""
+                            filled: true
+                            textColor: root.barForeground
+                            fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
+                            onClicked: keyCatcher.openConfigFile()
                         }
                     }
 
@@ -1980,7 +2014,7 @@ Panel {
                         }
                     }
 
-                    // Open config.json — delegates to Omarchy's own editor
+                    // Edit config.json — delegates to Omarchy's own editor
                     // launcher (Service.editorLauncher, whichever of the two
                     // names this Omarchy ships), which resolves
                     // whatever terminal + editor the person actually
@@ -1998,44 +2032,13 @@ Panel {
                     // forget, not killed when the panel closes. No shell
                     // is involved: each argument is its own array entry,
                     // so there is no string for a shell to re-interpret.
-                    Row {
+                    ConfigEditButton {
                         objectName: "openConfigAction"
                         visible: !!root.service && root.service.editorLauncher !== ""
-                                 && root.service.configPath !== ""
-                        spacing: Style.space(8)
-                        topPadding: Style.space(6)
-                        leftPadding: Style.space(8)
-
-                        MouseArea {
-                            width: openConfigRow.implicitWidth
-                            height: openConfigRow.implicitHeight
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: keyCatcher.openConfigFile()
-
-                            Row {
-                                id: openConfigRow
-                                spacing: Style.space(8)
-
-                                Text {
-                                    textFormat: Text.PlainText
-                                    text: "⧉"
-                                    color: root.barForeground
-                                    font.family: root.bar ? root.bar.fontFamily : Style.font.family
-                                    font.pixelSize: Style.font.body
-                                    opacity: 0.6
-                                    anchors.verticalCenter: parent.verticalCenter
-                                }
-                                Text {
-                                    text: "Open config.json in terminal"
-                                    color: root.barForeground
-                                    font.family: root.bar ? root.bar.fontFamily : Style.font.family
-                                    font.pixelSize: Style.font.body
-                                    font.bold: true
-                                    opacity: 0.6
-                                    anchors.verticalCenter: parent.verticalCenter
-                                }
-                            }
-                        }
+                                 && root.service.configPath !== "" && !configTab.nothingEnabled
+                        textColor: root.barForeground
+                        fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
+                        onClicked: keyCatcher.openConfigFile()
                     }
 
                     // No launcher on this machine: say where the file is,

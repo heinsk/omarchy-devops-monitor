@@ -62,7 +62,7 @@ rc, j, out, err = run_script("azure_devops", ["--target", "https://dev.azure.com
 check("azure: a sign-in without an Azure account is not asked to sign in again", "notice" not in j or j["notice"]["title"] != "Not signed in to Azure DevOps", out[:200])
 check("azure: az account show is never called", ["account", "show"] not in f.calls(), str(f.calls()))
 rc, j, out, err = run_script("azure_devops", [], fake=f, tools=("az",))
-check("azure: nothing configured => empty notice", j["notice"]["kind"] == "empty" and j["errorCode"] == "not_configured" and j["notice"]["footer"] == "Open config.json in terminal", out[:200]); valid(j["notice"], "azure empty")
+check("azure: nothing configured => empty notice", j["notice"]["kind"] == "empty" and j["errorCode"] == "not_configured" and j["notice"]["footer"] == "Edit config.json", out[:200]); valid(j["notice"], "azure empty")
 
 # ── GitHub Actions, real flow with fake gh ───────────────────────────────────
 rc, j, out, err = run_script("github_actions", ["--repo=a/b"], fake=f, tools=(), no_tools=True)

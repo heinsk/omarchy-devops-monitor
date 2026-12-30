@@ -139,6 +139,10 @@
 - `ProviderSummary` reads the data the provider already produced (nothing is fetched): status, number of projects / repos / clusters and run counts (Azure DevOps, GitHub) or failed / warning issues (Kubernetes). Numbers are bounded and strings cleaned again; for an offline provider it shows the notice title or the error text. It is clipped to the room left by the Silence control
 - `CollapseAllBar` has the two pills and only emits `collapseAll()` / `expandAll()`
 
+### `ConfigEditButton.qml`
+
+- The **Edit config.json** button; it only reports the click, and `Panel.qml` opens the file through the Omarchy launcher (`openConfigFile`). Filled and first on the Configuration tab while no provider is enabled, outlined at the end of the tab otherwise
+
 ### `HistoryStrip.qml` / `MiniStrip.qml` / `HistoryBlock.qml` / `ActionButton.qml`
 
 - Draw the `history` object of a cluster (see `docs/providers.md`): `HistoryStrip` is the 48-block strip with the restart bars, axis, hover tooltip and the one-line states (collecting, file replaced, error); `MiniStrip` is the 24-block strip of a namespace row; `HistoryBlock` is one block (an outlined block means no data). They only read data and never write anything. The `LAST 24 H` title of `HistoryStrip` is a button (`historyTitleToggle`) that only emits `hiddenToggled`; `Panel.qml` keeps which clusters are hidden (`historyHidden`, `setHistoryHidden`) in memory, like `collapsed`, and `K8sClusterDetail` passes it down and stops giving its namespace rows their mini-strip while it is on. `ActionButton` is the small button of the Kubernetes history card (Clear history, with a confirmation in `Panel.qml`).
@@ -208,6 +212,7 @@ io.github.heinsk.devops-monitor/
 |   |-- RunTable.qml, RunRow.qml, WorkflowTable.qml, JobDetail.qml  <- pipelines, jobs and steps
 |   |-- K8sClusterDetail.qml, K8sIssueRow.qml, NamespaceRow.qml, NamespaceChips.qml  <- Kubernetes detail views
 |   |-- HistoryStrip.qml, MiniStrip.qml, HistoryBlock.qml, ActionButton.qml           <- Kubernetes history
+|   |-- ConfigEditButton.qml                                                       <- Edit config.json
 |   +-- ...              <- the rest of the components
 |-- tests/               <- test doubles and Python tests (see docs/testing.md)
 |-- scripts/

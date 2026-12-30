@@ -1015,7 +1015,7 @@ def _notice_no_targets() -> dict:
         "empty", "No targets configured yet",
         "Add the organization and project you want to watch under azureDevOps.targets in config.json:",
         [("", '"targets": [{ "organization": "https://dev.azure.com/YOUR-ORG", "project": "YOUR-PROJECT" }]')],
-        "Open config.json in terminal")
+        "Edit config.json")
 
 
 # ── Argument parsing ──────────────────────────────────────────────────────────

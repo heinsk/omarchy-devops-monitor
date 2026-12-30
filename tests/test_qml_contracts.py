@@ -345,5 +345,15 @@ check("which clusters are hidden is kept per cluster, in the panel, in memory",
 check("hiding never reaches the service, a script or a file",
       "service" not in panel.split("function setHistoryHidden")[1].split("function setK8sView")[0])
 
+# The edit button: first thing after installing, so it comes first when nothing is on.
+edit_src = (UI / "ConfigEditButton.qml").read_text()
+check("the edit button only reports the click; opening is the panel's job",
+      "signal clicked()" in edit_src and "execDetached" not in edit_src)
+check("with nothing enabled the filled button comes first and the bottom one is hidden",
+      'objectName: "openConfigFirst"' in panel and "filled: true" in panel
+      and "!configTab.nothingEnabled" in panel and "visible: configTab.nothingEnabled" in panel)
+check("both buttons open the file through the one safe launcher",
+      panel.count("onClicked: keyCatcher.openConfigFile()") == 2)
+
 
 finish()
