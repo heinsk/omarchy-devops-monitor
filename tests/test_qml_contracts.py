@@ -356,4 +356,15 @@ check("both buttons open the file through the one safe launcher",
       panel.count("onClicked: keyCatcher.openConfigFile()") == 2)
 
 
+# Saving config.json applies at once; the plugin's own writes do not trigger it.
+service_src = (REPO / "Service.qml").read_text()
+check("the config file is watched for changes, only as a signal to read it again",
+      "watchChanges: true" in service_src and "path: root.configPath" in service_src
+      and "onFileChanged: configChangeDebounce.restart()" in service_src
+      and "configWatch.text" not in service_src)
+check("a change reads everything again after a short delay, except right after our own write",
+      "root.toggling || Date.now() - root._ownWriteAt < 2000" in service_src
+      and "root._ownWriteAt = Date.now()" in service_src and "root.refresh()" in service_src)
+
+
 finish()

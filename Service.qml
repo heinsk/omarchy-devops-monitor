@@ -297,6 +297,33 @@ Item {
         onTriggered: root.nowSecs = Date.now() / 1000
     }
 
+    // Saving config.json in an editor takes effect at once, not at the next
+    // timed refresh. FileView only tells us the file changed (inotify; the
+    // content is still read by scripts/read_config.py, which checks the owner
+    // and the folder first). The short delay lets an editor finish its write
+    // and merges the several events one save can produce. The plugin's own
+    // switches rewrite the file too; those already refresh what they touch, so
+    // a change that comes while one runs, or just after, is ignored.
+    property double _ownWriteAt: 0
+
+    FileView {
+        id: configWatch
+        path: root.configPath
+        watchChanges: true
+        printErrors: false
+        onFileChanged: configChangeDebounce.restart()
+    }
+
+    Timer {
+        id: configChangeDebounce
+        interval: 400
+        repeat: false
+        onTriggered: {
+            if (root.toggling || Date.now() - root._ownWriteAt < 2000) return
+            root.refresh()
+        }
+    }
+
     // ── Provider toggle writer ─────────────────────────────────────────────────
     // Runs scripts/write_config.py <provider> <true|false>. Whatever the
     // outcome, we re-read config.json afterwards so the UI always reflects
@@ -314,6 +341,7 @@ Item {
                 .replace(/[^\x20-\x7E]/g, "")
                 .substring(0, 200)
             root.toggleError = reason
+            root._ownWriteAt = Date.now()
             root.toggling = false
             if (root._toggledProvider === "history") {
                 // The history switch changes what the Kubernetes script returns, so

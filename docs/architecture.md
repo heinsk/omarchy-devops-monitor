@@ -47,7 +47,7 @@
 - On startup: reads `config.json` via `scripts/read_config.py`, then runs Python scripts
 - One refresh timer and watchdog per provider (`refresh.<provider>` seconds, clamped 30–3600); every provider refresh re-reads config first
 - Exposes: `overallStatus`, `lastUpdated`, `refreshing`, `azureDevOps`, `kubernetes`, `github`, per-provider `azureRefreshing` / `kubernetesRefreshing` / `githubRefreshing` / `azureLastUpdated` / `kubernetesLastUpdated` / `githubLastUpdated`
-- Functions: `refresh()` (all), `refreshProvider(name)`, `setProviderEnabled(name, bool)` (persists `providers.<name>` via `scripts/write_config.py`, then refreshes that provider), `setProviderOrder(list)` (the card order, saved with `scripts/state_store.py order`)
+- Functions: `refresh()` (all), `refreshProvider(name)`, `setProviderEnabled(name, bool)` (persists `providers.<name>` via `scripts/write_config.py`, then refreshes that provider), `setProviderOrder(list)` (the card order, saved with `scripts/state_store.py order`); a `FileView` watches `config.json` and, 0.4 s after a save, refreshes everything (it is only a signal: the content is still read by `scripts/read_config.py`; changes during or just after the plugin's own switch writes are ignored)
 - Uses `Process` + `StdioCollector` from `Quickshell.Io`
 
 ### `Panel.qml`

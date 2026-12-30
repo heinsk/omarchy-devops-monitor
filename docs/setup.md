@@ -20,7 +20,8 @@ Create or edit `~/.config/io.github.heinsk.devops-monitor/config.json` (not the
 copy inside the plugin folder: Omarchy reloads every plugin when that folder
 changes). Upgrading from an earlier version needs no step — the first run
 copies your old file across. The **Edit config.json** button on the Configuration
-tab opens it in your editor.
+tab opens it in your editor. Saving the file applies the change at once (the
+panel reads it again; no restart and no waiting for the next refresh).
 Nothing is enabled after installing, so turn on only the providers whose CLI you
 have; the steps below cover each one:
 
