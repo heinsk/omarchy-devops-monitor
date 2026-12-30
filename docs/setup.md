@@ -110,12 +110,41 @@ kubectl config get-contexts
 
 Each line is a cluster you can monitor; the `NAME` column is the exact string to
 use in `contexts` below. A cloud or company cluster gets into this list with the
-"get credentials" command of its provider. **No cluster to try it on?** Make a
-local one (needs Docker or Podman running):
+"get credentials" command of its provider.
+
+**No cluster to try it on?** Make a local one with `kind`, which runs it inside
+Docker. Run the blocks one at a time and stop at the first error.
+
+a. Docker must work for your user. Check it:
+
+```bash
+docker info
+```
+
+It must print a `Server:` section. If it says `permission denied` on
+`/var/run/docker.sock`, or cannot connect, fix that first (members of the
+`docker` group can control the machine, so only do this on a computer that is yours):
+
+```bash
+sudo pacman -S docker
+sudo systemctl enable --now docker
+sudo usermod -aG docker $USER
+```
+
+then log out and back in (or run `newgrp docker`) and check `docker info` again.
+
+b. Create the cluster. The context is called `kind-demo`:
 
 ```bash
 sudo pacman -S kind
-kind create cluster --name demo          # the context is called kind-demo
+kind create cluster --name demo
+kubectl config get-contexts              # kind-demo must be listed
+```
+
+c. Add something to look at: a healthy namespace, a pod that cannot pull its
+image and one that keeps crashing.
+
+```bash
 kubectl create namespace demo-ok
 kubectl -n demo-ok create deployment web --image=nginx --replicas=2
 kubectl create namespace demo-broken
@@ -123,10 +152,8 @@ kubectl -n demo-broken create deployment bad --image=nginx:does-not-exist
 kubectl -n demo-broken run crash --image=busybox -- sh -c "exit 1"
 ```
 
-The last three lines add a pod that cannot pull its image and one that keeps
-crashing, so the panel has something to show. Remove everything later with
-`kind delete cluster --name demo`. To see the panel without any cluster, use
-mock data (section 6).
+Remove everything later with `kind delete cluster --name demo`. To see the panel
+without any cluster, use mock data (section 6).
 
 **3. Enable it** in `config.json`:
 
