@@ -288,4 +288,83 @@ check("the manifest still points at the file at the root",
 check("icons are still looked for in the plugin's own assets folder, not in ui/",
       '"../assets/"' in (UI / "ProviderIcon.qml").read_text())
 
+# ── Kubernetes history (0.4.0) ────────────────────────────────────────────────
+svc = (REPO / "Service.qml").read_text()
+panel_src = (UI / "Panel.qml").read_text()
+check("the history is on unless config.json says history.enabled = false",
+      "h.enabled === false" in svc and "property bool historyEnabled: true" in svc)
+check("--history is only sent when the history is on", 'if (root.historyEnabled) k8sArgs.push("--history")' in svc)
+check("the switch goes through the same hardened config writer as the others",
+      '"history", enabled === true' in svc)
+check("Clear history only runs history_store.py clear", '"/scripts/history_store.py", "clear"' in svc)
+check("Clear history asks for confirmation first",
+      "historyCard.confirming = true" in panel_src and "root.service.clearHistory()" in panel_src
+      and panel_src.index("historyCard.confirming = true") < panel_src.index("root.service.clearHistory()"))
+check("history text is always drawn as plain text", "textFormat: Text.PlainText\n        text: root.errorText" in (UI / "HistoryStrip.qml").read_text())
+check("the shipped config.json has no history key (it must not change between versions)",
+      "history" not in json.loads((REPO / "config.json").read_text()))
+
+# Reordering the provider cards: only the handle drags, the order is three provider
+# names kept in the private state file, and nothing from QML reaches a command unchecked.
+svc_src = (REPO / "Service.qml").read_text()
+handle = (UI / "DragHandle.qml").read_text()
+for name, obj in (("azureDevOps", "azureDragHandle"), ("kubernetes", "k8sDragHandle"), ("github", "githubDragHandle")):
+    check("%s has its own drag handle, wired to its own name" % name,
+          'objectName: "%s"' % obj in panel and 'providerStack.dragMoved("%s", dy)' % name in panel
+          and 'providerStack.dragFinished("%s", sceneX)' % name in panel, name)
+    check("%s card is placed by the stack, not by a Column" % name,
+          'y: providerStack.yOf("%s") + providerStack.liftOf("%s")' % (name, name) in panel, name)
+check("the handles are hidden when fewer than two providers are on",
+      panel.count("visible: providerStack.shownCount >= 2") == 3)
+check("only the handle drags: it is a MouseArea that keeps the press from the scrolling panel",
+      "MouseArea {" in handle and "preventStealing: true" in handle and "DragHandler" not in handle)
+check("Esc puts a dragged card back before it can close the panel",
+      'if (providerStack.dragName !== "") providerStack.abortDrag(); else root.close()' in panel)
+check("dropping saves through the service, and only inside the panel",
+      "if (inside && root.service) root.service.setProviderOrder(next)" in panel)
+check("the order reaches the script only after being cleaned to the three known names",
+      "var next = _cleanOrder(list)" in svc_src and '"/scripts/state_store.py", "order"].concat(next)' in svc_src)
+check("a late startup read cannot undo an order chosen meanwhile",
+      "if (!root._orderChosen) root.providerOrder" in svc_src and "_orderChosen = true" in svc_src)
+check("a failed save of the order is shown, in plain text",
+      'objectName: "orderError"' in panel and "textFormat: Text.PlainText" in panel.split('objectName: "orderError"')[1][:200])
+check("the order is not written to config.json", "write_config" not in svc_src.split("function setProviderOrder")[1].split("function ")[0])
+
+
+# Hiding the history strip: per cluster, view only, never saved.
+strip_src = (UI / "HistoryStrip.qml").read_text()
+detail_src = (UI / "K8sClusterDetail.qml").read_text()
+check("the history title is a button that only reports the click",
+      'objectName: "historyTitleToggle"' in strip_src and "onClicked: root.hiddenToggled(!root.hidden)" in strip_src)
+check("a hidden strip folds the chart, the axis and the collecting line away",
+      "visible: root.hasData && !root.hidden" in strip_src and "visible: root.collecting && !root.hidden" in strip_src)
+check("hiding the strip also drops the namespace mini-strips",
+      "if (historyHidden) return \"\"" in detail_src)
+check("which clusters are hidden is kept per cluster, in the panel, in memory",
+      "property var historyHidden: ({})" in panel and "historyHidden: !!root.historyHidden[clusterBlock.stateKey]" in panel)
+check("hiding never reaches the service, a script or a file",
+      "service" not in panel.split("function setHistoryHidden")[1].split("function setK8sView")[0])
+
+# The edit button: first thing after installing, so it comes first when nothing is on.
+edit_src = (UI / "ConfigEditButton.qml").read_text()
+check("the edit button only reports the click; opening is the panel's job",
+      "signal clicked()" in edit_src and "execDetached" not in edit_src)
+check("with nothing enabled the filled button comes first and the bottom one is hidden",
+      'objectName: "openConfigFirst"' in panel and "filled: true" in panel
+      and "!configTab.nothingEnabled" in panel and "visible: configTab.nothingEnabled" in panel)
+check("both buttons open the file through the one safe launcher",
+      panel.count("onClicked: keyCatcher.openConfigFile()") == 2)
+
+
+# Saving config.json applies at once; the plugin's own writes do not trigger it.
+service_src = (REPO / "Service.qml").read_text()
+check("the config file is watched for changes, only as a signal to read it again",
+      "watchChanges: true" in service_src and "path: root.configPath" in service_src
+      and "onFileChanged: configChangeDebounce.restart()" in service_src
+      and "configWatch.text" not in service_src)
+check("a change reads everything again after a short delay, except right after our own write",
+      "root.toggling || Date.now() - root._ownWriteAt < 2000" in service_src
+      and "root._ownWriteAt = Date.now()" in service_src and "root.refresh()" in service_src)
+
+
 finish()

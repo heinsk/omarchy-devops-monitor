@@ -33,9 +33,21 @@ Item {
     // default: nothing is sent until the person sets notifications.enabled.
     property var notifyConfig: ({ enabled: false, providers: ["azureDevOps", "kubernetes", "github"],
                                   onRecovery: false, branches: [], maxPerHour: 5 })
+    // ── Kubernetes history (v0.4.0) ───────────────────────────────────────────
+    // On unless config.json says history.enabled = false. The shipped config.json
+    // does not carry the key (it must not change between versions), so the default
+    // lives here.
+    property bool historyEnabled: true
+    property string historyError: ""   // non-empty when the history could not be cleared
+    property bool historyClearing: false
     // Silenced providers: name -> epoch seconds when the silence ends, or -1 = until unmuted.
     property var muted: ({})
     property string muteError: ""      // non-empty when a silence could not be saved to disk
+    // Order of the provider cards on the Status tab. Always the three names, each once;
+    // kept in the same private state file as the silences.
+    property var providerOrder: ["azureDevOps", "kubernetes", "github"]
+    property string orderError: ""     // non-empty when the order could not be saved to disk
+    property bool _orderChosen: false  // the person has reordered the cards in this session
     property real nowSecs: Date.now() / 1000   // refreshed by a timer so silences expire in the UI
     // What the bar button shows: the overall mark (+ healthy, ! warning, x critical,
     // o unknown) and, when there are problems, how many ("! 3"; "99+" at most).
@@ -140,6 +152,7 @@ Item {
             root._config = cfg
             root._applyIntervals(cfg)
             root._applyNotifications(cfg)
+            root._applyHistory(cfg)
 
             var waiting = root._waiters
             root._waiters = []
@@ -248,11 +261,14 @@ Item {
                     if (typeof v === "number" && isFinite(v) && (v === -1 || v > 0)) m[names[i]] = v
                 }
                 root.muted = m
+                // The startup read must not undo an order the person set while it was running.
+                if (!root._orderChosen) root.providerOrder = root._cleanOrder(obj ? obj.order : null)
             } catch(e) { /* unreadable state: keep what we have */ }
         }
     }
 
     property string _stateErr: ""
+    property string _writing: ""       // "mute" or "order": what the running writer is saving
     Process {
         id: stateWriter
         running: false
@@ -261,8 +277,10 @@ Item {
             onStreamFinished: root._stateErr = text
         }
         onExited: function(exitCode) {
-            root.muteError = exitCode === 0 ? "" : String(root._stateErr || "could not save the silence")
+            var msg = exitCode === 0 ? "" : String(root._stateErr || "could not save it")
                 .replace(/[^\x20-\x7E]/g, "").substring(0, 120)
+            if (root._writing === "order") root.orderError = msg
+            else root.muteError = msg
             if (root._muteQueue.length > 0) {
                 var next = root._muteQueue[0]
                 root._muteQueue = root._muteQueue.slice(1)
@@ -277,6 +295,33 @@ Item {
         repeat: true
         running: true
         onTriggered: root.nowSecs = Date.now() / 1000
+    }
+
+    // Saving config.json in an editor takes effect at once, not at the next
+    // timed refresh. FileView only tells us the file changed (inotify; the
+    // content is still read by scripts/read_config.py, which checks the owner
+    // and the folder first). The short delay lets an editor finish its write
+    // and merges the several events one save can produce. The plugin's own
+    // switches rewrite the file too; those already refresh what they touch, so
+    // a change that comes while one runs, or just after, is ignored.
+    property double _ownWriteAt: 0
+
+    FileView {
+        id: configWatch
+        path: root.configPath
+        watchChanges: true
+        printErrors: false
+        onFileChanged: configChangeDebounce.restart()
+    }
+
+    Timer {
+        id: configChangeDebounce
+        interval: 400
+        repeat: false
+        onTriggered: {
+            if (root.toggling || Date.now() - root._ownWriteAt < 2000) return
+            root.refresh()
+        }
     }
 
     // ── Provider toggle writer ─────────────────────────────────────────────────
@@ -296,7 +341,15 @@ Item {
                 .replace(/[^\x20-\x7E]/g, "")
                 .substring(0, 200)
             root.toggleError = reason
+            root._ownWriteAt = Date.now()
             root.toggling = false
+            if (root._toggledProvider === "history") {
+                // The history switch changes what the Kubernetes script returns, so
+                // show the new value and read Kubernetes again.
+                if (exitCode === 0) root.historyEnabled = root._pendingHistory
+                root.refreshProvider("kubernetes")
+                return
+            }
             if (root._toggledProvider === "notifications") {
                 // The master switch needs no provider refresh: show the new value
                 // right away. The next config read re-applies what is on disk.
@@ -313,6 +366,24 @@ Item {
     }
     property string _toggledProvider: ""
     property bool _pendingNotifications: false
+    property bool _pendingHistory: true
+
+    // ── Clearing the history ───────────────────────────────────────────────────
+    property string _historyClearErr: ""
+    Process {
+        id: historyClearer
+        running: false
+        stderr: StdioCollector {
+            waitForEnd: true
+            onStreamFinished: root._historyClearErr = text
+        }
+        onExited: function(exitCode) {
+            root.historyClearing = false
+            root.historyError = exitCode === 0 ? "" : String(root._historyClearErr || "could not clear the history")
+                .replace(/[^\x20-\x7E]/g, "").substring(0, 120)
+            root.refreshProvider("kubernetes")
+        }
+    }
 
     // ── Per-provider timers ────────────────────────────────────────────────────
     // Intervals come from refresh.azureDevOps / .kubernetes / .github in
@@ -718,6 +789,30 @@ Item {
         _setMute(name, until)
     }
 
+    // The three provider names, each once: the given ones first (unknown and repeated
+    // names dropped), the missing ones after, in the default order.
+    function _cleanOrder(list) {
+        var all = ["azureDevOps", "kubernetes", "github"]
+        var out = []
+        if (Array.isArray(list))
+            for (var i = 0; i < list.length; i++)
+                if (all.indexOf(list[i]) >= 0 && out.indexOf(list[i]) < 0) out.push(list[i])
+        for (var j = 0; j < all.length; j++)
+            if (out.indexOf(all[j]) < 0) out.push(all[j])
+        return out
+    }
+
+    // Shows the cards in this order right away, then saves it (scripts/state_store.py).
+    function setProviderOrder(list) {
+        var next = _cleanOrder(list)
+        if (next.join() === providerOrder.join()) return
+        providerOrder = next
+        _orderChosen = true
+        var cmd = ["/usr/bin/python3", root._pluginDir + "/scripts/state_store.py", "order"].concat(next)
+        if (stateWriter.running) _muteQueue = _muteQueue.concat([cmd])
+        else _runStateWriter(cmd)
+    }
+
     function unmuteProvider(name) {
         if (name !== "azureDevOps" && name !== "kubernetes" && name !== "github") return
         _setMute(name, 0)
@@ -753,6 +848,30 @@ Item {
         toggleWriter.running = true
     }
 
+    // Persist history.enabled in config.json (same hardened writer as the other switches).
+    function setHistoryEnabled(enabled) {
+        if (toggling) return
+        toggling = true
+        toggleError = ""
+        _toggleErr = ""
+        _toggledProvider = "history"
+        _pendingHistory = enabled === true
+        toggleWriter.command = ["/usr/bin/python3",
+                                root._pluginDir + "/scripts/write_config.py",
+                                "history", enabled === true ? "true" : "false"]
+        toggleWriter.running = true
+    }
+
+    // Delete everything recorded so far; recording starts again from the next reading.
+    function clearHistory() {
+        if (historyClearing) return
+        historyClearing = true
+        historyError = ""
+        _historyClearErr = ""
+        historyClearer.command = ["/usr/bin/python3", root._pluginDir + "/scripts/history_store.py", "clear"]
+        historyClearer.running = true
+    }
+
     // ── Internals ──────────────────────────────────────────────────────────────
 
     function _readState() {
@@ -776,6 +895,7 @@ Item {
 
     function _runStateWriter(cmd) {
         _stateErr = ""
+        _writing = cmd[2]
         stateWriter.command = cmd
         stateWriter.running = true
     }
@@ -802,6 +922,12 @@ Item {
                 out.maxPerHour = Math.max(1, Math.min(30, Math.round(n.maxPerHour)))
         }
         notifyConfig = out
+    }
+
+    // Only an explicit false turns the history off.
+    function _applyHistory(cfg) {
+        var h = cfg && cfg.history
+        historyEnabled = !(h && typeof h === "object" && !Array.isArray(h) && h.enabled === false)
     }
 
     // Problems shown on the bar, counted from the same data the panel draws.
@@ -957,6 +1083,8 @@ Item {
                         }
                     }
                 }
+                // The history (recorded by the script, or the demo one in mock mode).
+                if (root.historyEnabled) k8sArgs.push("--history")
                 kubernetesProcess.command = k8sArgs
                 kubernetesProcess.running = true
             } else {

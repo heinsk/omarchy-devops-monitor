@@ -6,7 +6,7 @@ An [Omarchy](https://omarchy.org/) bar plugin that gives you a single, always-vi
 
 | Provider | What it shows | Needs |
 |----------|---------------|-------|
-| **Azure DevOps** | Latest run of each pipeline (status, previous run, duration, branch) and the state of each release | `az` CLI + `azure-devops` extension, signed in with `az login` |
+| **Azure DevOps** | Latest run of each pipeline (status, previous run, duration, branch) and the state of each release | `az` CLI + `azure-devops` extension, signed in with `az login --allow-no-subscriptions` |
 | **Kubernetes** *(optional)* | Health of each context: nodes, pods and deployments ready; what is failing (pod, reason, restarts); pods per namespace, with an optional namespace filter | `kubectl` + kubeconfig |
 | **GitHub Actions** *(optional)* | Latest run of each workflow of the repositories you list (status, previous run, duration, branch) | GitHub CLI (`gh`) signed in with `gh auth login` |
 
@@ -53,7 +53,7 @@ When there are problems, the mark also carries their count (for example `󰓋 ! 
 
 ## Panel
 
-The panel has three tabs: **Status** (live data of every enabled provider, one card per provider), **Configuration** (provider switches, Azure DevOps targets, Kubernetes contexts and namespaces, GitHub repositories, desktop notifications and refresh intervals) and **About** (a summary of what the plugin does, its version and requirements, and a small pixel animation of a monitored pipeline: a demo drawing, not live data, that only runs while the tab is open).
+The panel has three tabs: **Status** (live data of every enabled provider, one card per provider), **Configuration** (provider switches, Azure DevOps targets, Kubernetes contexts and namespaces, GitHub repositories, desktop notifications, refresh intervals and the Kubernetes history) and **About** (a summary of what the plugin does, its version and requirements, and a small pixel animation of a monitored pipeline: a demo drawing, not live data, that only runs while the tab is open).
 
 ```
 DevOps Monitor                          16:41  ↺ Refresh
@@ -105,6 +105,8 @@ Pipelines, releases and GitHub workflows share the same columns:
 | **Time** | Duration of the current run in minutes |
 | **Link** | Two icons: **Copy URL** (puts the run's link on the clipboard, with a "Copied" confirmation) and **Open link** (opens it in the browser). Copy URL needs `wl-copy`; without it the icon turns amber and says "No wl-copy". |
 
+Kubernetes clusters use their own columns: **Cluster**, **Status** (`Healthy` / `Warning` / `Offline`), **Nodes**, **Pods** and **Deployments** ready.
+
 ### Jobs, tasks and errors
 
 Click the name of a pipeline, release or workflow (the ▸ chevron) to expand it. The panel then lists its **jobs** (release **stages**) and their **tasks** with status and duration. A task that failed is highlighted and its **error message** is shown under it, with a Copy icon.
@@ -121,13 +123,24 @@ Click the header of a provider card (Azure DevOps, Kubernetes, GitHub Actions) t
 - Collapsing only hides the card. The data keeps refreshing and desktop alerts keep working.
 - The state is kept while the panel is running and is **not saved**: after Omarchy restarts or the plugin reloads, every card starts open. This is on purpose — nothing worth a file write happens on a click.
 
-Kubernetes clusters use their own columns: **Cluster**, **Status** (`Healthy` / `Warning` / `Offline`), **Nodes**, **Pods** and **Deployments** ready.
+### Reorder providers
+
+With two or more providers on, each card header starts with a grip of six dots. Press it and drag the card up or down: the card stays outlined where it was, the others fade, and a blue line shows where it will land. Release to drop it; **Esc** (or letting go far to the side of the panel) puts it back. Only the grip drags, so a click on the rest of the header still collapses the card and the panel still scrolls. Collapse a long card first (**Collapse all**) if you need to move it past a tall one.
+
+- The order is remembered between sessions in the private `state.json` (see [Configuration](docs/configuration.md#notifications)), next to the silences: it holds only the three provider names, in order. `config.json` is not touched.
+- A provider that is switched off keeps its place in the order and takes no room; it appears where it was when you switch it on again.
+- If the file cannot be read, the cards use the default order (Azure DevOps, Kubernetes, GitHub Actions); if it cannot be written, the new order lasts until the shell restarts and the panel says so.
 
 ### Kubernetes details
 
 - **Needs attention** appears under a cluster when something is not healthy. It names the node, pod or deployment, its namespace, the reason (`CrashLoopBackOff`, `ImagePullBackOff`, `OOMKilled`, `Evicted`, `Pending`, `NotReady`, a node under memory/disk pressure, ...) and the restart count. Failed items are red, items that are not ready yet are yellow.
 - **Pods by namespace** is collapsed by default and shows how many namespaces have problems. Click it to see only the namespaces with problems; **Show all** opens the full list (problems first) in a fixed-height area with its own scroll, so a cluster with dozens of namespaces never makes the panel grow.
+- **Last 24 hours** (since 0.4.0) appears under each cluster row: 48 half-hour blocks (green healthy, yellow warning, red failed; an outlined block means no data, because the shell was not running) and, below, the container restarts of each block. Hover a block to see its time, state and restarts. Each namespace row also gets a 24-block hourly strip. The history is recorded on this computer while the panel or the bar is running, with every Kubernetes refresh (the file is rewritten only when something changed, or at most every 5 minutes).
 - To watch only some namespaces, set `kubernetes.namespaces` (include) and/or `kubernetes.excludeNamespaces` (exclude; wins over include) in `config.json`. The Configuration tab shows the active filter.
+
+### Kubernetes history
+
+On by default; the **Kubernetes history** card on the Configuration tab has the **Record history** switch (it writes `history.enabled`) and **Clear history**. It keeps 24 hours in `history.json` next to `state.json` (private file, 0600, in a 0700 folder under `$XDG_STATE_HOME`). It stores only the cluster names, severities, restart counts and namespace names: never pod names, images, messages or credentials. Turn it off and the Kubernetes card shows no history. To free some room without turning it off, click **▾ LAST 24 H** above a cluster's strip: its strip, restart bars and the small strips of its namespaces fold away (**▸ LAST 24 H · hidden**) and a second click brings them back. It is per cluster, only hides the view (the history keeps being recorded) and is **not saved**: after a restart the strips are visible again. Details in [`docs/configuration.md`](docs/configuration.md#history).
 
 ### Notices: what to do next
 
@@ -249,7 +262,7 @@ so install only the one you want and enable it in the Configuration tab.
 
 ### Azure DevOps (optional)
 
-The plugin reads your existing Azure CLI session: it needs the Azure CLI (`az`) with its `azure-devops` extension, and you must be signed in with `az login`. It never stores credentials. Installation and sign-in steps are in [`docs/setup.md`](docs/setup.md#3-connect-azure-devops).
+The plugin reads your existing `az` session: it needs the `az` CLI with its `azure-devops` extension, signed in with `az login --allow-no-subscriptions`. It never stores credentials. The three steps are in [`docs/setup.md`](docs/setup.md#3-connect-azure-devops-optional).
 
 ### Kubernetes (optional)
 
@@ -292,7 +305,7 @@ Run the automated tests (plain Python, no packages to install; the same command 
 python3 tests/run_all.py
 ```
 
-They cover the three provider scripts with test doubles for `az`, `kubectl` and `gh`, the notices, the silence state file and the text/link hardening. A checklist for trying the plugin against real clusters is in [`docs/testing.md`](docs/testing.md).
+They cover the three provider scripts with test doubles for `az`, `kubectl` and `gh`, the notices, the state file (silences and card order) and the text/link hardening. A checklist for trying the plugin against real clusters is in [`docs/testing.md`](docs/testing.md).
 
 ---
 
@@ -315,7 +328,7 @@ They cover the three provider scripts with test doubles for `az`, `kubectl` and 
 - All subprocess output is treated as untrusted input.
 - Cluster data is read in bounded pieces: Kubernetes lists are fetched page by page (`kubectl get --raw`, 50 objects per request), each page is size-capped, every object is reduced to a few short fields as soon as it arrives, and the `kubectl` process runs with a 1 GiB memory limit. A cluster with huge annotations cannot make the plugin (or `kubectl`) exhaust memory.
 - Links are opened in the browser only after two checks (the script and the panel): HTTPS, a real Azure DevOps host or `github.com`, no user information (`https://dev.azure.com:443@evil.com/` is refused), no spaces or control characters. Names and messages from the services are reduced to printable text (no control, zero-width or bidirectional-override characters) before they are shown or sent in a notification.
-- Desktop alerts are opt-in (`notifications.enabled`), are sent with `notify-send` as an argument array (no shell) and their text is cleaned first. Silences are the only thing the plugin stores outside its config: a small private file (`state.json`, mode 0600, in a 0700 folder) in `$XDG_STATE_HOME`; it holds provider names and times only. Copy buttons (setup commands, run links, error messages) put text on the clipboard with `wl-copy` and nothing in the panel runs the copied text; a link is copied only if it passes the same check as the Open link icon. Job details are read on demand with GET-only requests (`scripts/job_detail.py`).
+- Desktop alerts are opt-in (`notifications.enabled`), are sent with `notify-send` as an argument array (no shell) and their text is cleaned first. Silences, the order of the provider cards and the Kubernetes history are the only things the plugin stores outside its config: two small private files (`state.json` and `history.json`, mode 0600, in a 0700 folder) in `$XDG_STATE_HOME`; `state.json` holds provider names and times only (the silences and the card order), `history.json` holds counts and severity (see [Kubernetes history](#kubernetes-history)). Copy buttons (setup commands, run links, error messages) put text on the clipboard with `wl-copy` and nothing in the panel runs the copied text; a link is copied only if it passes the same check as the Open link icon. Job details are read on demand with GET-only requests (`scripts/job_detail.py`).
 - Scripts run with your user permissions — review the code before installing.
 
 ---
@@ -326,7 +339,7 @@ They cover the three provider scripts with test doubles for `az`, `kubectl` and 
 omarchy plugin remove io.github.heinsk.devops-monitor
 ```
 
-If you silenced notifications, the plugin also left one small private file, which you can delete: `~/.local/state/io.github.heinsk.devops-monitor/` (or the same folder under `$XDG_STATE_HOME`).
+If you silenced notifications, reordered the cards or kept the Kubernetes history, the plugin also left small private files, which you can delete: `~/.local/state/io.github.heinsk.devops-monitor/` (or the same folder under `$XDG_STATE_HOME`).
 
 ---
 

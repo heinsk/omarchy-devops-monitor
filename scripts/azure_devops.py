@@ -12,8 +12,8 @@ Usage:
                     [--target ORG PROJECT [--target ORG2 PROJECT2 ...]]
 
 Authentication:
-    Uses the existing `az` / `az devops` CLI session.
-    No credentials are stored or printed.
+    Uses the existing `az` / `az devops` CLI session: `az login
+    --allow-no-subscriptions`. No credentials are stored or printed by this plugin.
 
 Dependencies:
     - azure-cli  (az)
@@ -404,17 +404,15 @@ def check_az_devops() -> tuple[str | None, str | None, str | None]:
         return str(exc), "missing_dependency", "azure-cli"
 
 
-def check_auth() -> tuple[str | None, str | None, str | None]:
-    try:
-        az = _find_az()
-        rc, _, _ = _run_simple([az, "account", "show"])
-        return (None, None, None) if rc == 0 else (
-            "Not logged in to Azure — run: az login", None, None
-        )
-    except RuntimeError as exc:
-        return str(exc), "missing_dependency", "azure-cli"
-    except Exception as exc:
-        return str(exc), None, None
+# There is deliberately no "az account show" check. A personal access token from
+# `az devops login` has no `az` account at all. The real queries decide: when az devops says nobody is signed in, the panel shows the sign-in
+# notice (see main()).
+NOT_SIGNED_IN = "Before you can run Azure DevOps commands"   # fixed text printed by the az devops extension
+MSG_NOT_SIGNED_IN = "Not signed in to Azure DevOps — run: az login --allow-no-subscriptions"
+
+
+def _is_not_signed_in(err: Any) -> bool:
+    return isinstance(err, str) and NOT_SIGNED_IN in err
 
 
 # ── State helpers ─────────────────────────────────────────────────────────────
@@ -992,10 +990,12 @@ def _notice_extension_missing() -> dict:
 
 def _notice_not_logged_in() -> dict:
     return make_notice(
-        "setup", "Not signed in to Azure",
-        "The Azure CLI is installed, but there is no active session.",
-        [("Sign in", "az login"),
-         ("No browser on this machine?", "az login --use-device-code")],
+        "setup", "Not signed in to Azure DevOps",
+        "Run az login with --allow-no-subscriptions: without it az saves no session "
+        "for an account that has no subscriptions.",
+        [("Sign in with your Microsoft account", "az login --allow-no-subscriptions"),
+         ("Several tenants, or error AADSTS50076 (MFA)", "az login --allow-no-subscriptions --tenant TENANT_ID"),
+         ("No browser on this machine?", "az login --allow-no-subscriptions --use-device-code")],
         "The panel checks again on the next refresh.")
 
 
@@ -1005,7 +1005,7 @@ def _notice_for_check(error_code: str | None, err: str) -> dict | None:
         return _notice_az_missing()
     if err.startswith("az devops extension not installed"):
         return _notice_extension_missing()
-    if err.startswith("Not logged in to Azure"):
+    if err == MSG_NOT_SIGNED_IN:
         return _notice_not_logged_in()
     return None
 
@@ -1015,7 +1015,7 @@ def _notice_no_targets() -> dict:
         "empty", "No targets configured yet",
         "Add the organization and project you want to watch under azureDevOps.targets in config.json:",
         [("", '"targets": [{ "organization": "https://dev.azure.com/YOUR-ORG", "project": "YOUR-PROJECT" }]')],
-        "Open config.json in terminal")
+        "Edit config.json")
 
 
 # ── Argument parsing ──────────────────────────────────────────────────────────
@@ -1051,8 +1051,7 @@ def main() -> int:
                        notice=_notice_az_missing())
             return 0
         if args.mock_error == "generic":
-            emit_error("Not logged in to Azure — run: az login",
-                       notice=_notice_not_logged_in())
+            emit_error(MSG_NOT_SIGNED_IN, notice=_notice_not_logged_in())
             return 0
         try:
             emit(json.loads(MOCK_FILE.read_text()))
@@ -1060,7 +1059,7 @@ def main() -> int:
             emit_error(f"Failed to load mock file: {exc}")
         return 0
 
-    for check in (check_az, check_az_devops, check_auth):
+    for check in (check_az, check_az_devops):
         err, error_code, dependency = check()
         if err:
             emit_error(err, error_code=error_code, dependency=dependency,
@@ -1091,6 +1090,13 @@ def main() -> int:
 
     top = min(args.top, MAX_TOP)
     results = [fetch_target(t["org"], t["project"], top) for t in valid_targets]
+    # Every query of every target failed because nobody is signed in: say how to sign in
+    # instead of showing the raw errors.
+    warnings = [w for r in results for w in r.get("warnings", [])]
+    if warnings and all(_is_not_signed_in(w) for w in warnings) \
+            and not any(r.get("pipelineList") or r.get("releaseList") for r in results):
+        emit_error(MSG_NOT_SIGNED_IN, notice=_notice_not_logged_in())
+        return 1
     emit(aggregate(results))
     return 0
 

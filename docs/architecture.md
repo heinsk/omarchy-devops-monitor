@@ -47,7 +47,7 @@
 - On startup: reads `config.json` via `scripts/read_config.py`, then runs Python scripts
 - One refresh timer and watchdog per provider (`refresh.<provider>` seconds, clamped 30–3600); every provider refresh re-reads config first
 - Exposes: `overallStatus`, `lastUpdated`, `refreshing`, `azureDevOps`, `kubernetes`, `github`, per-provider `azureRefreshing` / `kubernetesRefreshing` / `githubRefreshing` / `azureLastUpdated` / `kubernetesLastUpdated` / `githubLastUpdated`
-- Functions: `refresh()` (all), `refreshProvider(name)`, `setProviderEnabled(name, bool)` (persists `providers.<name>` via `scripts/write_config.py`, then refreshes that provider)
+- Functions: `refresh()` (all), `refreshProvider(name)`, `setProviderEnabled(name, bool)` (persists `providers.<name>` via `scripts/write_config.py`, then refreshes that provider), `setProviderOrder(list)` (the card order, saved with `scripts/state_store.py order`); a `FileView` watches `config.json` and, 0.4 s after a save, refreshes everything (it is only a signal: the content is still read by `scripts/read_config.py`; changes during or just after the plugin's own switch writes are ignored)
 - Uses `Process` + `StdioCollector` from `Quickshell.Io`
 
 ### `Panel.qml`
@@ -80,6 +80,18 @@
 - Reads nodes, pods and deployments per context with `kubectl get --raw`, one page of 50 objects at a time (size-capped, slimmed on arrival, `kubectl` memory-limited; see `scripts/kubernetes.py`)
 - Builds the list of things needing attention (not-ready nodes, pods and deployments, with the reason) and a per-namespace breakdown, capped at 20 issues / 50 namespaces per cluster
 - Supports `--context`, `--all-contexts`, `--namespace=NAME`, `--exclude-namespace=NAME` (validated, max 50 each; exclusion wins) and `--mock`
+- Adds the cluster's total container restarts (`restarts`), left out when the pod list could not be read
+- With `--history` it also records the reading and adds each cluster's last 24 hours (see below); without it nothing is written. With `--mock --history` it shows a fixed demo history and writes nothing
+
+### `scripts/history_store.py`
+
+- Keeps how each Kubernetes cluster and namespace has been over the last 24 hours, in `history.json` next to `state.json`
+- Time is cut into 30-minute slots (48 kept). A slot stores, per cluster, the worst state seen and the container restarts counted in it, and per namespace the worst state seen. A missing slot means "no data" (the shell was not running), which is not the same as a failure
+- Restarts are the growth of the cluster's counter between two readings; with no reading in the last 15 minutes there is no baseline, and a counter that went down (pods deleted) counts as zero
+- Never stored: pod names, annotations, error messages, credentials. Namespace names are, and are checked against Kubernetes' naming rule when written and when read
+- Same safety rules as the silences (private folder and file, no symlinks, lock, atomic rename), a 768 KiB cap, and every value validated on the way back in. A file that is corrupt, too big or of another version is replaced by an empty history and the panel says so
+- An unchanged file is rewritten at most every 5 minutes. A problem with the history becomes a short message in the cluster's view; it never stops the rest of the data
+- `history_store.py clear` deletes the recorded history
 
 ### `scripts/github_actions.py`
 
@@ -127,6 +139,15 @@
 - `ProviderSummary` reads the data the provider already produced (nothing is fetched): status, number of projects / repos / clusters and run counts (Azure DevOps, GitHub) or failed / warning issues (Kubernetes). Numbers are bounded and strings cleaned again; for an offline provider it shows the notice title or the error text. It is clipped to the room left by the Silence control
 - `CollapseAllBar` has the two pills and only emits `collapseAll()` / `expandAll()`
 
+### `ConfigEditButton.qml`
+
+- The **Edit config.json** button; it only reports the click, and `Panel.qml` opens the file through the Omarchy launcher (`openConfigFile`). Filled and first on the Configuration tab while no provider is enabled, outlined at the end of the tab otherwise
+
+### `HistoryStrip.qml` / `MiniStrip.qml` / `HistoryBlock.qml` / `ActionButton.qml`
+
+- Draw the `history` object of a cluster (see `docs/providers.md`): `HistoryStrip` is the 48-block strip with the restart bars, axis, hover tooltip and the one-line states (collecting, file replaced, error); `MiniStrip` is the 24-block strip of a namespace row; `HistoryBlock` is one block (an outlined block means no data). They only read data and never write anything. The `LAST 24 H` title of `HistoryStrip` is a button (`historyTitleToggle`) that only emits `hiddenToggled`; `Panel.qml` keeps which clusters are hidden (`historyHidden`, `setHistoryHidden`) in memory, like `collapsed`, and `K8sClusterDetail` passes it down and stops giving its namespace rows their mini-strip while it is on. `ActionButton` is the small button of the Kubernetes history card (Clear history, with a confirmation in `Panel.qml`).
+- `Service.qml` owns `historyEnabled` (on unless `history.enabled === false`), `setHistoryEnabled()` (through `write_config.py history true|false`) and `clearHistory()` (`history_store.py clear`).
+
 ### `K8sClusterDetail.qml` / `K8sIssueRow.qml` / `NamespaceRow.qml`
 
 - Shown under each cluster's counters: **Needs attention** (one `K8sIssueRow` per issue) and a collapsible **Pods by namespace** (one `NamespaceRow` per namespace)
@@ -138,7 +159,6 @@
 - The "what to do next" card shown when a provider cannot work: a missing CLI (amber), a failed read (red) or nothing configured yet (blue). It also replaces the plain warning of a cluster whose API server does not answer
 - Driven by the optional `notice` object that the provider scripts send next to the error (built by `scripts/provider_notice.py`, fixed text only); without one it shows the plain error line, so a new provider needs no extra markup
 - Commands are only displayed and copied to the clipboard (`wl-copy`, argument array, no shell); nothing in the panel runs them. All text is plain and bounded again in QML
-- Provider-script test doubles and the Python tests live in `tests/` (see `docs/testing.md`)
 
 ### `Notifier.qml` / `SilenceControl.qml` / `scripts/state_store.py`
 
@@ -146,7 +166,14 @@
 - `Service.qml` owns the notifier, the silence state and the problem counter used by the bar (`barMark`, `barTooltip`)
 - `SilenceControl` is the inline "Silence" chip row in each provider header
 - The Configuration tab's **Desktop alerts** switch calls `Service.setNotificationsEnabled()`, which runs `scripts/write_config.py notifications <true|false>` (only `notifications.enabled` can be changed)
-- `scripts/state_store.py` reads and writes the silences in a private state file (0700 folder, 0600 file, no symlinks, file lock, atomic rename, 16 KiB cap)
+- `scripts/state_store.py` reads and writes the silences and the card order in a private state file (0700 folder, 0600 file, no symlinks, file lock, atomic rename, 16 KiB cap). `read` always succeeds and returns `{"mute": ..., "order": [...]}`; `order` is always the three provider names, each once (unknown or repeated names are dropped, missing ones appended in the default order). `order <p> <p> <p>` rejects anything but the three names, and a silence write and an order write each keep the other's data
+
+### `DragHandle.qml` / `DropSlot.qml` (reordering the provider cards)
+
+- The three provider cards sit in an `Item` (`providerStack`) instead of a `Column`, because a `Column` cannot reorder its children: each card's `y` is the height of the visible cards before it in `Service.providerOrder`. Cards of a switched-off provider are not visible, take no room and keep their place in the order
+- `DragHandle` (six dots in each header) is a plain `MouseArea`, not a pointer handler, so the press never reaches the collapse click underneath and the scrolling panel cannot steal it (`preventStealing`). It only reports how far the pointer moved, in window pixels (the card moves with the pointer, so item coordinates would drift)
+- While dragging, the card keeps its slot (`DropSlot`, a dashed outline) and follows the pointer, clamped to the stack; the other cards stay still and fade. The card is dropped before the first other card whose middle its leading edge has crossed; nothing is saved while dragging
+- Drop: `Service.setProviderOrder(list)` cleans the list to the three known names, shows it at once and saves it with `state_store.py order`. Esc (`abortDrag`) or a drop far to the side cancels. A failed save sets `orderError`, shown as one line under the cards; a late startup read cannot undo an order chosen meanwhile (`_orderChosen`)
 
 ### `NamespaceChips.qml`
 
@@ -184,12 +211,16 @@ io.github.heinsk.devops-monitor/
 |   |-- Panel.qml        <- popup UI
 |   |-- RunTable.qml, RunRow.qml, WorkflowTable.qml, JobDetail.qml  <- pipelines, jobs and steps
 |   |-- K8sClusterDetail.qml, K8sIssueRow.qml, NamespaceRow.qml, NamespaceChips.qml  <- Kubernetes detail views
+|   |-- HistoryStrip.qml, MiniStrip.qml, HistoryBlock.qml, ActionButton.qml           <- Kubernetes history
+|   |-- ConfigEditButton.qml                                                       <- Edit config.json
 |   +-- ...              <- the rest of the components
+|-- tests/               <- test doubles and Python tests (see docs/testing.md)
 |-- scripts/
 |   |-- config_path.py   <- where config.json lives, and the one-time copy out
 |   |-- read_config.py   <- hardened reader
 |   |-- write_config.py  <- hardened single-boolean writer
-|   |-- state_store.py   <- silences
+|   |-- state_store.py   <- silences and card order
+|   |-- history_store.py <- 24-hour Kubernetes history
 |   |-- azure_devops.py  <- Azure DevOps CLI wrapper
 |   |-- kubernetes.py    <- kubectl wrapper
 |   |-- github_actions.py <- gh wrapper
@@ -197,16 +228,18 @@ io.github.heinsk.devops-monitor/
 +-- mock/
     |-- azure-devops.json
     |-- kubernetes.json
+    |-- kubernetes-history.json <- demo history for mock mode
     +-- github-actions.json
 ```
 
-The two files the plugin writes are both **outside** this folder, because
+The files the plugin writes are all **outside** this folder, because
 Omarchy watches it with inotify and reloads every plugin when anything in it
 changes:
 
 ```
 ~/.config/io.github.heinsk.devops-monitor/config.json   <- the configuration
-~/.local/state/io.github.heinsk.devops-monitor/state.json <- silences
+~/.local/state/io.github.heinsk.devops-monitor/state.json <- silences and card order
+~/.local/state/io.github.heinsk.devops-monitor/history.json <- Kubernetes history (24 h)
 ```
 
 `scripts/config_path.py` owns the first path. It honours `$XDG_CONFIG_HOME`

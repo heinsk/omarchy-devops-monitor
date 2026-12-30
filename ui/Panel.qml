@@ -10,7 +10,7 @@ Panel {
     manageIpc: false
 
     // Keep in sync with the "version" field in manifest.json on every release.
-    readonly property string pluginVersion: "0.3.9"
+    readonly property string pluginVersion: "0.4.0"
 
     // Open / show-all state of each cluster's "Pods by namespace" section.
     // Kept here (not in the delegates) because the cluster list is rebuilt on
@@ -56,6 +56,15 @@ Panel {
         for (var i = 0; i < providerNames.length; i++) next[providerNames[i]] = !!value
         collapsed = next
     }
+    // Which clusters have their history strip folded away (key -> true). Memory only,
+    // like the collapsed cards: the strips start visible. The history keeps being recorded.
+    property var historyHidden: ({})
+    function setHistoryHidden(key, hidden) {
+        var next = {}
+        for (var k in historyHidden) next[k] = historyHidden[k]
+        if (hidden) next[key] = true; else delete next[key]
+        historyHidden = next
+    }
     function setK8sView(key, open, all) {
         var next = {}
         for (var k in k8sView) next[k] = k8sView[k]
@@ -93,7 +102,8 @@ Panel {
         PanelKeyCatcher {
             id: keyCatcher
             anchors.fill: parent
-            onCloseRequested: root.close()
+            // Esc while a card is being dragged puts it back; otherwise it closes the panel.
+            onCloseRequested: { if (providerStack.dragName !== "") providerStack.abortDrag(); else root.close() }
             onTabRequested: function(dir) { root.switchPanel(dir) }
 
             // Security: only open validated HTTPS Azure DevOps URLs. The script already
@@ -430,11 +440,131 @@ Panel {
                             onExpandAll: root.setAllCollapsed(false)
                         }
 
+                        // The three provider cards, in the order the person chose. Dragging a card
+                        // by its handle (DragHandle) moves it; the order is saved by the Service in
+                        // the private state file. A Column cannot reorder its children, so each card
+                        // is placed by hand: its y is the height of the visible cards before it.
+                        // While a card is dragged it keeps its slot (shown as a dashed outline) and
+                        // follows the pointer; the others stay still until it is dropped.
+                        Item {
+                            id: providerStack
+                            objectName: "providerStack"
+                            width: parent.width
+                            visible: shownCount > 0
+                            height: stackHeight()
+
+                            readonly property real gap: Style.space(8)
+                            readonly property var order: root.service ? root.service.providerOrder
+                                                                      : ["azureDevOps", "kubernetes", "github"]
+                            readonly property int shownCount: (shown("azureDevOps") ? 1 : 0)
+                                                            + (shown("kubernetes") ? 1 : 0)
+                                                            + (shown("github") ? 1 : 0)
+                            readonly property color accent: "#4a90d9"
+                            property string dragName: ""      // the card being dragged, "" when none
+                            property real dragDy: 0           // how far it is from its slot
+                            property bool ignoring: false     // after Esc: ignore the rest of that press
+
+                            function shown(name) {
+                                return !!root.service && !!root.service[name] && root.service[name].status !== "disabled"
+                            }
+                            function card(name) {
+                                return name === "azureDevOps" ? azureCard : (name === "kubernetes" ? k8sCard : githubCard)
+                            }
+                            function yOf(name) {
+                                var y = 0
+                                for (var i = 0; i < order.length; i++) {
+                                    if (order[i] === name) return y
+                                    if (shown(order[i])) y += card(order[i]).height + gap
+                                }
+                                return y
+                            }
+                            function stackHeight() {
+                                var h = 0, n = 0
+                                for (var i = 0; i < order.length; i++)
+                                    if (shown(order[i])) { h += card(order[i]).height; n++ }
+                                return h + gap * Math.max(0, n - 1)
+                            }
+                            function liftOf(name) { return dragName === name ? dragDy : 0 }
+                            // The other cards fade while one is dragged, so the lifted card stays readable over them.
+                            function dimOf(name) { return dragName === "" || dragName === name ? 1 : 0.3 }
+
+                            // The visible cards other than the one being dragged, top to bottom.
+                            function others() {
+                                var out = []
+                                for (var i = 0; i < order.length; i++)
+                                    if (order[i] !== dragName && shown(order[i])) out.push(order[i])
+                                return out
+                            }
+                            // How many of the other cards the dragged one has passed: it passes a card
+                            // when its leading edge (bottom going down, top going up) crosses that card's
+                            // middle. With no movement this is the card's own place, so nothing changes.
+                            function targetIndex() {
+                                var top = yOf(dragName) + dragDy
+                                var edge = dragDy > 0 ? top + card(dragName).height : top
+                                var list = others(), n = 0
+                                for (var i = 0; i < list.length; i++)
+                                    if (yOf(list[i]) + card(list[i]).height / 2 < edge) n++
+                                return n
+                            }
+                            // The order if the card were dropped now. Hidden (disabled) providers keep their place.
+                            function dropOrder() {
+                                var list = others(), t = targetIndex(), out = [], placed = false
+                                var before = t < list.length ? list[t] : ""
+                                var last = list.length > 0 ? list[list.length - 1] : ""
+                                for (var i = 0; i < order.length; i++) {
+                                    var name = order[i]
+                                    if (name === dragName) continue
+                                    if (name === before) { out.push(dragName); placed = true }
+                                    out.push(name)
+                                    if (before === "" && name === last) { out.push(dragName); placed = true }
+                                }
+                                if (!placed) out.push(dragName)
+                                return out
+                            }
+                            function dropLineY() {
+                                var list = others(), t = targetIndex()
+                                if (list.length === 0) return 0
+                                if (t < list.length) return Math.max(0, yOf(list[t]) - gap / 2 - 1)
+                                var lastName = list[list.length - 1]
+                                return yOf(lastName) + card(lastName).height + gap / 2 - 1
+                            }
+
+                            function dragMoved(name, dy) {
+                                if (ignoring || !shown(name)) return
+                                if (dragName === "") {
+                                    if (Math.abs(dy) < Style.space(4)) return    // a click is not a drag
+                                    dragName = name
+                                }
+                                if (dragName !== name) return
+                                var low = -yOf(name)
+                                var high = stackHeight() - card(name).height - yOf(name)
+                                dragDy = Math.max(low, Math.min(high, dy))
+                            }
+                            // Dropped: save the new order, unless the pointer left the panel sideways.
+                            function dragFinished(name, sceneX) {
+                                var wasIgnoring = ignoring
+                                ignoring = false
+                                if (wasIgnoring || dragName !== name) { cancelDrag(); return }
+                                var x = mapFromItem(null, sceneX, 0).x
+                                var inside = x >= -gap && x <= width + gap
+                                var next = dropOrder()
+                                cancelDrag()
+                                if (inside && root.service) root.service.setProviderOrder(next)
+                            }
+                            function cancelDrag() { dragName = ""; dragDy = 0 }
+                            // Esc while dragging: put the card back and ignore the rest of that press.
+                            function abortDrag() { if (dragName !== "") { ignoring = true; cancelDrag() } }
+
                         // Azure DevOps card (label + refresh, banner, projects)
                         SectionCard {
+                            id: azureCard
+                            objectName: "azureCard"
                             tint: root.barForeground
                             spacing: Style.space(4)
-                            visible: !!root.service && root.service.azureDevOps.status !== "disabled"
+                            visible: providerStack.shown("azureDevOps")
+                            y: providerStack.yOf("azureDevOps") + providerStack.liftOf("azureDevOps")
+                            z: providerStack.dragName === "azureDevOps" ? 10 : 0
+                            opacity: providerStack.dimOf("azureDevOps")
 
                         // Azure DevOps label + per-provider refresh
                         Item {
@@ -452,6 +582,16 @@ Panel {
                         Row {
                             id: azureLabelRow
                             spacing: Style.space(8)
+
+                            DragHandle {
+                                objectName: "azureDragHandle"
+                                visible: providerStack.shownCount >= 2
+                                tint: root.barForeground
+                                anchors.verticalCenter: parent.verticalCenter
+                                onMoved: function(dy) { providerStack.dragMoved("azureDevOps", dy) }
+                                onFinished: function(dy, sceneX) { providerStack.dragFinished("azureDevOps", sceneX) }
+                                onCancelled: providerStack.cancelDrag()
+                            }
 
                             CollapseChevron {
                                 open: !root.collapsed.azureDevOps
@@ -598,10 +738,14 @@ Panel {
 
                         // Kubernetes card (label + refresh, banner, clusters)
                         SectionCard {
+                            id: k8sCard
+                            objectName: "k8sCard"
                             tint: root.barForeground
-                            visible: root.service && root.service.kubernetes
-                                && root.service.kubernetes.status !== "disabled"
+                            visible: providerStack.shown("kubernetes")
                             spacing: Style.space(4)
+                            y: providerStack.yOf("kubernetes") + providerStack.liftOf("kubernetes")
+                            z: providerStack.dragName === "kubernetes" ? 10 : 0
+                            opacity: providerStack.dimOf("kubernetes")
 
                             Item {
                                 width: parent.width
@@ -618,6 +762,16 @@ Panel {
                             Row {
                                 id: k8sLabelRow
                                 spacing: Style.space(8)
+
+                                DragHandle {
+                                    objectName: "k8sDragHandle"
+                                    visible: providerStack.shownCount >= 2
+                                    tint: root.barForeground
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    onMoved: function(dy) { providerStack.dragMoved("kubernetes", dy) }
+                                    onFinished: function(dy, sceneX) { providerStack.dragFinished("kubernetes", sceneX) }
+                                    onCancelled: providerStack.cancelDrag()
+                                }
 
                                 CollapseChevron {
                                     open: !root.collapsed.kubernetes
@@ -788,6 +942,8 @@ Panel {
                                         fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
                                         expanded: !!(root.k8sView[clusterBlock.stateKey] && root.k8sView[clusterBlock.stateKey].open)
                                         showAll: !!(root.k8sView[clusterBlock.stateKey] && root.k8sView[clusterBlock.stateKey].all)
+                                        historyHidden: !!root.historyHidden[clusterBlock.stateKey]
+                                        onHistoryHiddenToggled: function(hidden) { root.setHistoryHidden(clusterBlock.stateKey, hidden) }
                                         onExpandedToggled: function(open) { root.setK8sView(clusterBlock.stateKey, open, false) }
                                         onShowAllToggled: function(all) { root.setK8sView(clusterBlock.stateKey, true, all) }
                                     }
@@ -797,9 +953,14 @@ Panel {
 
                         // GitHub Actions card (label + refresh, banner, repositories)
                         SectionCard {
+                            id: githubCard
+                            objectName: "githubCard"
                             tint: root.barForeground
-                            visible: !!root.service && root.service.github.status !== "disabled"
+                            visible: providerStack.shown("github")
                             spacing: Style.space(4)
+                            y: providerStack.yOf("github") + providerStack.liftOf("github")
+                            z: providerStack.dragName === "github" ? 10 : 0
+                            opacity: providerStack.dimOf("github")
 
                             Item {
                                 width: parent.width
@@ -816,6 +977,16 @@ Panel {
                                 Row {
                                     id: githubLabelRow
                                     spacing: Style.space(8)
+
+                                    DragHandle {
+                                        objectName: "githubDragHandle"
+                                        visible: providerStack.shownCount >= 2
+                                        tint: root.barForeground
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        onMoved: function(dy) { providerStack.dragMoved("github", dy) }
+                                        onFinished: function(dy, sceneX) { providerStack.dragFinished("github", sceneX) }
+                                        onCancelled: providerStack.cancelDrag()
+                                    }
 
                                     CollapseChevron {
                                         open: !root.collapsed.github
@@ -913,6 +1084,56 @@ Panel {
                                 }
                             }
                         }
+
+                        // Where the lifted card was, and where it would land
+                        DropSlot {
+                            visible: providerStack.dragName !== ""
+                            x: 0
+                            y: providerStack.dragName !== "" ? providerStack.yOf(providerStack.dragName) : 0
+                            width: providerStack.width
+                            height: providerStack.dragName !== "" ? providerStack.card(providerStack.dragName).height : 0
+                            tint: root.barForeground
+                        }
+                        Rectangle {
+                            objectName: "dropLine"
+                            visible: providerStack.dragName !== ""
+                                && providerStack.dropOrder().join() !== providerStack.order.join()
+                            x: 0
+                            y: providerStack.dragName !== "" ? providerStack.dropLineY() : 0
+                            width: providerStack.width
+                            height: 2
+                            radius: 1
+                            color: providerStack.accent
+                            z: 12
+                        }
+                        Rectangle {
+                            objectName: "liftedFrame"
+                            visible: providerStack.dragName !== ""
+                            x: 0
+                            y: providerStack.dragName !== "" ? providerStack.card(providerStack.dragName).y : 0
+                            width: providerStack.width
+                            height: providerStack.dragName !== "" ? providerStack.card(providerStack.dragName).height : 0
+                            radius: Style.space(6)
+                            color: "transparent"
+                            border.width: 2
+                            border.color: providerStack.accent
+                            z: 11
+                        }
+                        }
+
+                        // The order could not be saved: it still applies until the shell restarts.
+                        Text {
+                            objectName: "orderError"
+                            textFormat: Text.PlainText
+                            visible: !!root.service && root.service.orderError !== ""
+                            width: parent.width
+                            wrapMode: Text.WordWrap
+                            text: "The card order could not be saved (it lasts until the shell restarts): "
+                                  + (root.service ? root.service.orderError : "")
+                            color: "#e05050"
+                            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                            font.pixelSize: Style.font.caption
+                        }
                     }
                 }
 
@@ -954,6 +1175,8 @@ Panel {
                     readonly property bool azureEnabled: !!configTab.providers.azureDevOps
                     readonly property bool k8sEnabled: !!configTab.providers.kubernetes
                     readonly property bool ghEnabled: !!configTab.providers.github
+                    readonly property bool nothingEnabled: !configTab.azureEnabled
+                        && !configTab.k8sEnabled && !configTab.ghEnabled
                     readonly property var ghRepos: (configTab.cfg.github && Array.isArray(configTab.cfg.github.repos)) ? configTab.cfg.github.repos : []
                     readonly property var k8sConfig: configTab.cfg.kubernetes || {}
                     readonly property var k8sContexts: k8sConfig.contexts || []
@@ -1028,6 +1251,38 @@ Panel {
                             wrapMode: Text.WordWrap
                             font.family: root.bar ? root.bar.fontFamily : Style.font.family
                             font.pixelSize: Style.font.body
+                        }
+                    }
+
+                    // Nothing enabled yet (the first visit after installing):
+                    // the file is the way in, so its button comes first and
+                    // says what to do. Once one provider is on, the same
+                    // button sits at the end of the tab instead.
+                    SectionCard {
+                        objectName: "firstEditConfig"
+                        visible: configTab.nothingEnabled
+                        tint: root.barForeground
+                        spacing: Style.space(10)
+
+                        Text {
+                            text: "No provider is active yet. Turn one on below, or edit the "
+                                + "file to add your project, cluster or repositories."
+                            textFormat: Text.PlainText
+                            color: root.barForeground
+                            opacity: 0.8
+                            width: parent.width
+                            wrapMode: Text.WordWrap
+                            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                            font.pixelSize: Style.font.body
+                        }
+                        ConfigEditButton {
+                            objectName: "openConfigFirst"
+                            visible: !!root.service && root.service.editorLauncher !== ""
+                                     && root.service.configPath !== ""
+                            filled: true
+                            textColor: root.barForeground
+                            fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
+                            onClicked: keyCatcher.openConfigFile()
                         }
                     }
 
@@ -1537,6 +1792,144 @@ Panel {
                         }
                     }
 
+                    // Kubernetes history: the last 24 hours kept on this computer (nothing from the clusters
+                    // is stored except counts and severity). Hidden for people without the Kubernetes provider.
+                    SectionCard {
+                        id: historyCard
+                        objectName: "historyCard"
+                        tint: root.barForeground
+                        spacing: Style.space(6)
+                        visible: !!root.service && root.service.kubernetes.status !== "disabled"
+                        property bool confirming: false
+
+                        Text {
+                            text: "KUBERNETES HISTORY"
+                            color: root.barForeground
+                            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                            font.pixelSize: Style.font.caption
+                            font.bold: true
+                            opacity: 0.4
+                        }
+
+                        Row {
+                            spacing: Style.space(10)
+                            leftPadding: Style.space(8)
+                            Text {
+                                text: "Record history"
+                                width: Style.space(120)
+                                color: root.barForeground
+                                font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                                font.pixelSize: Style.font.body
+                                opacity: 0.7
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            Text {
+                                objectName: "historyState"
+                                text: root.service && root.service.historyEnabled ? "On" : "Off"
+                                color: root.service && root.service.historyEnabled ? "#4ec94e" : "#585b70"
+                                font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                                font.pixelSize: Style.font.caption
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            ProviderToggle {
+                                objectName: "historyToggle"
+                                anchors.verticalCenter: parent.verticalCenter
+                                checked: !!root.service && root.service.historyEnabled
+                                busy: !root.service || root.service.toggling
+                                onToggled: function(v) { root.service.setHistoryEnabled(v) }
+                            }
+                        }
+
+                        Repeater {
+                            model: [
+                                { label: "Keeps", value: "24 hours" },
+                                { label: "Recorded", value: "On every Kubernetes refresh, while the panel or the bar is running" },
+                                { label: "Stored in", value: "~/.local/state/io.github.heinsk.devops-monitor/history.json" },
+                                { label: "Saves", value: "Only counts and severity, never names of pods, images or messages" }
+                            ]
+                            delegate: Row {
+                                spacing: Style.space(10)
+                                leftPadding: Style.space(8)
+                                Text {
+                                    textFormat: Text.PlainText
+                                    text: modelData.label
+                                    width: Style.space(120)
+                                    color: root.barForeground
+                                    font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                                    font.pixelSize: Style.font.body
+                                    opacity: 0.7
+                                }
+                                Text {
+                                    textFormat: Text.PlainText
+                                    text: modelData.value
+                                    width: historyCard.width - Style.space(150) - Style.space(20)
+                                    wrapMode: Text.WordWrap
+                                    color: root.barForeground
+                                    font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                                    font.pixelSize: Style.font.body
+                                    opacity: 0.8
+                                }
+                            }
+                        }
+
+                        Row {
+                            visible: !historyCard.confirming
+                            leftPadding: Style.space(8)
+                            ActionButton {
+                                objectName: "historyClear"
+                                label: "Clear history"
+                                tint: "#f38ba8"
+                                fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
+                                busy: !root.service || root.service.historyClearing
+                                onClicked: historyCard.confirming = true
+                            }
+                        }
+
+                        Column {
+                            visible: historyCard.confirming
+                            spacing: Style.space(6)
+                            leftPadding: Style.space(8)
+                            Text {
+                                textFormat: Text.PlainText
+                                text: "Delete the recorded history of all clusters? It cannot be undone."
+                                width: historyCard.width - Style.space(20)
+                                wrapMode: Text.WordWrap
+                                color: root.barForeground
+                                font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                                font.pixelSize: Style.font.body
+                            }
+                            Row {
+                                spacing: Style.space(8)
+                                ActionButton {
+                                    objectName: "historyCancel"
+                                    label: "Cancel"
+                                    tint: root.barForeground
+                                    fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
+                                    onClicked: historyCard.confirming = false
+                                }
+                                ActionButton {
+                                    objectName: "historyConfirm"
+                                    label: "Delete history"
+                                    tint: "#f38ba8"
+                                    fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
+                                    onClicked: { historyCard.confirming = false; root.service.clearHistory() }
+                                }
+                            }
+                        }
+
+                        Text {
+                            textFormat: Text.PlainText
+                            visible: !!root.service && root.service.historyError !== ""
+                            text: "The history could not be cleared: " + (root.service ? root.service.historyError : "")
+                            color: "#f9e2af"
+                            wrapMode: Text.WordWrap
+                            width: parent.width
+                            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                            font.pixelSize: Style.font.caption
+                            leftPadding: Style.space(8)
+                        }
+                    }
+
                     // Auto-refresh
                     SectionCard {
                         tint: root.barForeground
@@ -1621,7 +2014,7 @@ Panel {
                         }
                     }
 
-                    // Open config.json — delegates to Omarchy's own editor
+                    // Edit config.json — delegates to Omarchy's own editor
                     // launcher (Service.editorLauncher, whichever of the two
                     // names this Omarchy ships), which resolves
                     // whatever terminal + editor the person actually
@@ -1639,44 +2032,13 @@ Panel {
                     // forget, not killed when the panel closes. No shell
                     // is involved: each argument is its own array entry,
                     // so there is no string for a shell to re-interpret.
-                    Row {
+                    ConfigEditButton {
                         objectName: "openConfigAction"
                         visible: !!root.service && root.service.editorLauncher !== ""
-                                 && root.service.configPath !== ""
-                        spacing: Style.space(8)
-                        topPadding: Style.space(6)
-                        leftPadding: Style.space(8)
-
-                        MouseArea {
-                            width: openConfigRow.implicitWidth
-                            height: openConfigRow.implicitHeight
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: keyCatcher.openConfigFile()
-
-                            Row {
-                                id: openConfigRow
-                                spacing: Style.space(8)
-
-                                Text {
-                                    textFormat: Text.PlainText
-                                    text: "⧉"
-                                    color: root.barForeground
-                                    font.family: root.bar ? root.bar.fontFamily : Style.font.family
-                                    font.pixelSize: Style.font.body
-                                    opacity: 0.6
-                                    anchors.verticalCenter: parent.verticalCenter
-                                }
-                                Text {
-                                    text: "Open config.json in terminal"
-                                    color: root.barForeground
-                                    font.family: root.bar ? root.bar.fontFamily : Style.font.family
-                                    font.pixelSize: Style.font.body
-                                    font.bold: true
-                                    opacity: 0.6
-                                    anchors.verticalCenter: parent.verticalCenter
-                                }
-                            }
-                        }
+                                 && root.service.configPath !== "" && !configTab.nothingEnabled
+                        textColor: root.barForeground
+                        fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
+                        onClicked: keyCatcher.openConfigFile()
                     }
 
                     // No launcher on this machine: say where the file is,

@@ -48,11 +48,21 @@ rc, j, out, err = run_script("azure_devops", [], fake=f, tools=("az",))
 f.remove("no_extension")
 check("azure: extension missing", j["notice"]["title"] == "Azure DevOps extension is not installed" and j["notice"]["steps"][0]["command"] == "az extension add --name azure-devops", out[:200]); valid(j["notice"], "azure no ext")
 f.write("no_login", "1")
-rc, j, out, err = run_script("azure_devops", [], fake=f, tools=("az",))
+rc, j, out, err = run_script("azure_devops", ["--target", "https://dev.azure.com/o", "p"], fake=f, tools=("az",))
 f.remove("no_login")
-check("azure: not signed in (device-code variant offered)", j["notice"]["title"] == "Not signed in to Azure" and [s["command"] for s in j["notice"]["steps"]] == ["az login", "az login --use-device-code"], out[:200]); valid(j["notice"], "azure no login")
+check("azure: not signed in (no subscription needed, tenant and device-code variants offered)",
+      j["notice"]["title"] == "Not signed in to Azure DevOps"
+      and [s["command"] for s in j["notice"]["steps"]] == [
+          "az login --allow-no-subscriptions",
+          "az login --allow-no-subscriptions --tenant TENANT_ID",
+          "az login --allow-no-subscriptions --use-device-code"], out[:300]); valid(j["notice"], "azure no login")
+check("azure: ...and the plain error says how to sign in", j["error"] == "Not signed in to Azure DevOps — run: az login --allow-no-subscriptions", out[:200])
+# A sign-in that has no Azure account (az account show fails, e.g. a personal access token) still works.
+rc, j, out, err = run_script("azure_devops", ["--target", "https://dev.azure.com/o", "p"], fake=f, tools=("az",))
+check("azure: a sign-in without an Azure account is not asked to sign in again", "notice" not in j or j["notice"]["title"] != "Not signed in to Azure DevOps", out[:200])
+check("azure: az account show is never called", ["account", "show"] not in f.calls(), str(f.calls()))
 rc, j, out, err = run_script("azure_devops", [], fake=f, tools=("az",))
-check("azure: nothing configured => empty notice", j["notice"]["kind"] == "empty" and j["errorCode"] == "not_configured" and j["notice"]["footer"] == "Open config.json in terminal", out[:200]); valid(j["notice"], "azure empty")
+check("azure: nothing configured => empty notice", j["notice"]["kind"] == "empty" and j["errorCode"] == "not_configured" and j["notice"]["footer"] == "Edit config.json", out[:200]); valid(j["notice"], "azure empty")
 
 # ── GitHub Actions, real flow with fake gh ───────────────────────────────────
 rc, j, out, err = run_script("github_actions", ["--repo=a/b"], fake=f, tools=(), no_tools=True)

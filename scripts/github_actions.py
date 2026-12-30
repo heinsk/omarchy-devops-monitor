@@ -614,7 +614,7 @@ def _notice_no_repos() -> dict:
         "empty", "No repositories configured yet",
         "List the repositories to watch under github.repos in config.json:",
         [("", '"repos": ["owner/repo"]')],
-        "Open config.json in terminal")
+        "Edit config.json")
 
 
 # ── Main ──────────────────────────────────────────────────────────────────────

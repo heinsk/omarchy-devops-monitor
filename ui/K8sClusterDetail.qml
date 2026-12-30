@@ -17,7 +17,10 @@ Column {
     property var fontFamily: Style.font.family
     property bool expanded: false
     property bool showAll: false
+    // The person folded the history strip away (memory only, kept by the parent).
+    property bool historyHidden: false
 
+    signal historyHiddenToggled(bool hidden)
     signal expandedToggled(bool open)
     signal showAllToggled(bool all)
     signal openConfigRequested()
@@ -62,10 +65,20 @@ Column {
         return mx
     }
     readonly property real rowHeight: Math.ceil(Style.font.body * 1.8)
+    // The recorded last 24 hours of this cluster (null when the history is off).
+    readonly property var history: (cluster.history && typeof cluster.history === "object") ? cluster.history : null
+    // Namespace name -> its 24 hourly blocks; "" when nothing was recorded for it.
+    // Hidden together with the cluster's own strip, so the rows look as with the history off.
+    function nsHistory(name) {
+        if (historyHidden) return ""
+        var m = history && history.namespaces
+        var s = m ? m[name] : ""
+        return (typeof s === "string" && s.length === 24) ? s : ""
+    }
 
     width: parent ? parent.width : 0
     spacing: Style.space(1)
-    visible: hasNotice || issues.length > 0 || namespaces.length > 0 || warnings.length > 0
+    visible: hasNotice || issues.length > 0 || namespaces.length > 0 || warnings.length > 0 || history !== null
 
     ProviderNotice {
         visible: root.hasNotice
@@ -74,6 +87,17 @@ Column {
         textColor: root.textColor
         fontFamily: root.fontFamily
         onOpenConfigRequested: root.openConfigRequested()
+    }
+
+    // ── Last 24 hours (only when the history is on) ───────────────────────────
+    HistoryStrip {
+        objectName: "clusterHistory"
+        width: root.width
+        history: root.history
+        hidden: root.historyHidden
+        onHiddenToggled: function(hidden) { root.historyHiddenToggled(hidden) }
+        textColor: root.textColor
+        fontFamily: root.fontFamily
     }
 
     // ── Queries that failed (too large, no permission, timeout) ───────────────
@@ -232,6 +256,7 @@ Column {
         delegate: NamespaceRow {
             width: root.width
             ns: modelData
+            history: root.nsHistory(modelData.name)
             maxPods: root.maxPods
             textColor: root.textColor
             fontFamily: root.fontFamily
@@ -327,6 +352,7 @@ Column {
                 delegate: NamespaceRow {
                     width: allColumn.width
                     ns: modelData
+                    history: root.nsHistory(modelData.name)
                     maxPods: root.maxPods
                     textColor: root.textColor
                     fontFamily: root.fontFamily

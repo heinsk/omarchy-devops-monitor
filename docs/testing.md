@@ -18,14 +18,20 @@ python3 tests/test_notices.py     # a single test file
 | `test_k8s_errors.py` | kubectl failures turn into one readable message, never raw log dumps |
 | `test_k8s_large.py` | Big clusters: paged reads, memory / object / page / time caps, hostile objects and context names |
 | `test_hardening.py` | Text from the services is stripped of control, zero-width and bidirectional characters; Azure DevOps links must point to a real Azure DevOps host (no `user@` tricks); a failed state write leaves no temporary file |
-| `test_state_store.py` | The silence state file: private permissions, symlinks refused, corrupt or huge files ignored, concurrent writers |
+| `test_state_store.py` | The state file (silences and card order): private permissions, symlinks refused, corrupt or huge files ignored, the order always the three known names, one kind of write never loses the other, concurrent writers |
+| `test_history_store.py` | The Kubernetes history: slots, gaps as "no data", 24-hour retention, restarts by difference (counter going down, no baseline), clock-aligned hourly blocks, nothing from the cluster stored, private permissions, symlinks refused, corrupt / hostile / oversized files, the size cap and concurrent writers |
+| `test_k8s_history.py` | `kubernetes.py --history`: what is recorded and what the panel gets, offline clusters, a failed pod query, mock mode writes nothing, a broken state folder never breaks the payload |
 | `test_job_detail.py` | Jobs, tasks and error messages (Azure DevOps timeline and releases, GitHub jobs and annotations): parsing, caps, text cleaning, argument validation, read-only requests, mock mode |
+| `test_qml_contracts.py` | Reads the QML source (it does not run it): every property and handler used on the plugin's own components exists, and the rules for the card order, the history strips, links and notices hold |
+| `test_detail_rules.py` | Opening a row never waits for ever and never asks again for a run that ended (static checks on the QML) |
+| `test_gh_path.py` | `gh` receives your tokens, so only a file you or root own and nobody else can write is run |
+| `test_authorship.py` | Every commit added since `origin/main` has the owner as author and committer |
 | `test_mock_and_config.py` | Mock mode of the three providers; `read_config.py` and `write_config.py` (symlink, invalid JSON, size) |
 
 GitHub runs the same command on every pull request (`.github/workflows/test.yml`):
 a red mark next to "Checks" means a test failed.
 
-The panel itself (QML) is not covered by these tests; check it by hand with
+The panel itself (QML) is not run by these tests, only read; check it by hand with
 mock mode (section 4).
 
 ## Real clusters checklist
@@ -37,14 +43,8 @@ minikube and one managed remote cluster (for example AKS or EKS).
 
 For each environment:
 
-1. Create a few namespaces with healthy pods and with broken ones:
-   ```bash
-   kubectl create namespace demo-ok
-   kubectl -n demo-ok create deployment web --image=nginx --replicas=2
-   kubectl create namespace demo-broken
-   kubectl -n demo-broken create deployment bad --image=nginx:does-not-exist
-   kubectl -n demo-broken run crash --image=busybox -- sh -c "exit 1"
-   ```
+1. Create a few namespaces with healthy and with broken pods (the commands are in
+   [setup, step 4](setup.md#4-connect-kubernetes-optional)).
 2. Compare the panel with `kubectl get pods -A`: the pods counter (ready / total),
    the deployments counter and the namespace list must match.
 3. Check the limits: `kubectl get --raw "/api/v1/pods?limit=2" --context YOUR-CONTEXT | head -c 300`
@@ -176,6 +176,21 @@ Silence control in a header: the card must NOT collapse. **Collapse all** and
 **Expand all** (shown with two or more providers on) change all cards at once.
 Restart the plugin: every card starts open again (the state is not saved).
 
+### Test hiding the history strips
+
+1. Open a cluster that shows **LAST 24 H** and click the title: the strip, the restart bars and the axis fold into `▸ LAST 24 H hidden`, and its namespace rows lose their small strips.
+2. A second cluster keeps its strip. Click the title again: everything returns.
+3. Restart the shell: the strips are visible again (nothing is saved; `state.json` and `history.json` are not touched).
+
+### Test reordering providers
+
+1. With two or more providers on, press the six-dot grip in a card header and drag: the card stays outlined, the others fade and a blue line shows where it will land. Drop it.
+2. Close and reopen the panel, then restart the shell: the order stays.
+3. A click on the grip must not collapse the card. **Esc** while dragging, or letting go far to the side of the panel, puts the card back.
+4. Switch one provider off in `config.json`: the others still drag. With only one left there is no grip.
+5. `cat ~/.local/state/io.github.heinsk.devops-monitor/state.json` shows only `version`, `mute` and `order` (three names).
+6. `chmod 500 ~/.local/state/io.github.heinsk.devops-monitor`, drag, and the new order shows with a red line saying it was not saved. Undo with `chmod 700`.
+
 ## 5. Pre-commit checklist
 
 Enable the hooks once per clone — they refuse a commit that is not the owner's,
@@ -208,6 +223,7 @@ rewriting them would break the marketplace listing.
 [ ] Expanding a failed row shows its jobs, tasks and error message
 [ ] About tab shows the summary and the animation; it stops when leaving the tab
 [ ] Clicking a provider header collapses it and shows its summary; refresh and Silence do not collapse it
+[ ] Dragging a card by its grip reorders the cards, the order survives a restart, and a click on the grip does not collapse the card
 [ ] Failed pipeline shows red status
 [ ] Last column shows previous run status
 [ ] ScrollView works when many pipelines exist

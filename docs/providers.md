@@ -15,12 +15,14 @@
 
 ## Azure DevOps (`scripts/azure_devops.py`)
 
-**Authentication:** existing `az` / `az devops` CLI session — no credentials stored.
+**Authentication:** existing `az` / `az devops` CLI session — no credentials stored by the plugin. Sign in with `az login --allow-no-subscriptions`.
 
 **Requirements:**
 - `azure-cli` — `yay -S azure-cli`
 - `azure-devops` extension — `az extension add --name azure-devops`
-- Logged in — `az login`
+- Signed in with `az login --allow-no-subscriptions` (add `--tenant TENANT_ID` for accounts with several directories or multi-factor errors). Steps in [`docs/setup.md`](setup.md#3-connect-azure-devops-optional).
+
+**How the sign-in is detected:** the script does not check the session with `az account show`; the real queries decide. When every query of every target fails with the `azure-devops` extension's "Before you can run Azure DevOps commands" message, it returns the not-signed-in notice below.
 
 **Supports multiple targets** (organizations and projects):
 
@@ -111,6 +113,8 @@ branch. If a run reports none the line is simply not shown.
 ```
 
 `namespaces` / `excludeNamespaces` are passed to the script as `--namespace=NAME` / `--exclude-namespace=NAME` (repeatable, max 50 each, validated as Kubernetes namespace names). Nodes are not filtered. With 1–10 included namespaces the pods and deployments of each one are read from `/api/v1/namespaces/NAME/pods` and `/apis/apps/v1/namespaces/NAME/deployments`; otherwise the cluster-wide lists are read and filtered afterwards.
+
+With `--history` the script also records the reading in `history.json` and attaches a `history` object to each cluster (`strip`: 48 letters H/W/F/N, `restarts`: 48 counts, `restartsMax`, `namespaces`: name -> 24 letters, `seen`, `reset`, or `error`). `--mock --history` attaches `mock/kubernetes-history.json` and writes nothing. See [`docs/configuration.md`](configuration.md#history).
 
 Every list is read with `kubectl get --raw` in pages of 50 objects (`?limit=50&continue=...`). `--raw` streams the API response, so `kubectl` does not collect the whole list in memory the way `-o json` does, and the Kubernetes API limits each object's annotations to 256 KiB, so a page stays small by construction. Limits, all enforced by the script:
 
@@ -213,12 +217,12 @@ When a provider cannot work, its script adds a `notice` next to the usual `statu
 ```json
 {
   "status": "offline",
-  "error": "Not logged in to Azure — run: az login",
+  "error": "Not signed in to Azure DevOps — run: az login --allow-no-subscriptions",
   "notice": {
     "kind": "setup",
-    "title": "Not signed in to Azure",
-    "message": "The Azure CLI is installed, but there is no active session.",
-    "steps": [{ "label": "Sign in", "command": "az login" }],
+    "title": "Not signed in to Azure DevOps",
+    "message": "Run az login with --allow-no-subscriptions: without it az saves no session for an account that has no subscriptions.",
+    "steps": [{ "label": "Sign in with your Microsoft account", "command": "az login --allow-no-subscriptions" }],
     "footer": "The panel checks again on the next refresh."
   }
 }
