@@ -96,6 +96,19 @@ p = subprocess.run([sys.executable, str(tmp / "scripts" / "config_path.py")], ca
 check("a relative XDG_CONFIG_HOME is ignored", p.returncode == 0 and p.stdout.strip() == str(cfg), p.stdout)
 
 
+# The exit code tells the panel whether the location may be watched: a folder
+# that cannot be used still prints the path, with code 1.
+shutil.rmtree(tmp / ".config", ignore_errors=True)
+(tmp / ".config").mkdir()
+(tmp / ".config" / "io.github.heinsk.devops-monitor").write_text("not a folder")
+rc, out, err = tool("config_path.py")
+check("an unusable location still prints the path but exits with 1",
+      rc == 1 and out.strip() == str(cfg), (rc, out))
+shutil.rmtree(tmp / ".config", ignore_errors=True)
+rc, out, err = tool("config_path.py")
+check("a usable location exits with 0", rc == 0 and out.strip() == str(cfg), (rc, out))
+
+
 # ── the folder the file lives in is checked on every call ────────────────────
 # Whoever can write there decides which organisation, clusters and repositories
 # get queried, so it must be the person's own and closed to everyone else.
