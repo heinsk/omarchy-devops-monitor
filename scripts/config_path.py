@@ -128,10 +128,14 @@ def ensure_config() -> Path:
 
 
 def main() -> int:
+    """Print the config path. The exit code says whether the location passed
+    every check: the panel shows the path either way (so the person can see
+    where the file should be) but only watches it when the code is 0."""
     try:
         print(ensure_config())
     except ConfigPathError:
         print(config_path())               # where it would be, had it worked
+        return 1
     return 0
 
 

@@ -224,10 +224,14 @@ Item {
     // and the one-time copy across, and prints the path, so the panel never
     // has to guess it. Empty until the helper answers.
     property string configPath: ""
+    // True only when config_path.py found the location safe (right owner, closed
+    // folder, a regular file). The path is shown either way; it is watched only then.
+    property bool configPathOk: false
 
     Process {
         id: configPathProbe
         running: false
+        onExited: function(exitCode) { root.configPathOk = (exitCode === 0) }
         stdout: StdioCollector {
             waitForEnd: true
             onStreamFinished: root.configPath = String(text).trim()
@@ -298,9 +302,11 @@ Item {
     }
 
     // Saving config.json in an editor takes effect at once, not at the next
-    // timed refresh. FileView only tells us the file changed (inotify; the
-    // content is still read by scripts/read_config.py, which checks the owner
-    // and the folder first). The short delay lets an editor finish its write
+    // timed refresh. FileView only tells us the file changed (inotify). It never
+    // loads the file (preload is off and nothing asks for its text), and it
+    // watches only a location config_path.py approved, so the content is read
+    // only by scripts/read_config.py, which checks the owner and the folder and
+    // limits the size. The short delay lets an editor finish its write
     // and merges the several events one save can produce. The plugin's own
     // switches rewrite the file too; those already refresh what they touch, so
     // a change that comes while one runs, or just after, is ignored.
@@ -308,7 +314,8 @@ Item {
 
     FileView {
         id: configWatch
-        path: root.configPath
+        path: root.configPathOk ? root.configPath : ""
+        preload: false
         watchChanges: true
         printErrors: false
         onFileChanged: configChangeDebounce.restart()
