@@ -6,26 +6,18 @@ Location: `~/.config/io.github.heinsk.devops-monitor/config.json`
 (`$XDG_CONFIG_HOME/io.github.heinsk.devops-monitor/config.json` when that
 variable is set to an absolute path).
 
-The file is **not** inside the plugin folder. Omarchy watches that folder with
-inotify and reloads every plugin when any file in it changes, so writing a
-provider switch there would restart the whole shell. Since 0.3.9 the file the
-plugin reads and writes is your own, and the copy that ships with the plugin is
-only the starting point.
+The file is **not** inside the plugin folder: Omarchy reloads every plugin when
+anything in that folder changes, so writing a switch there would restart the whole
+shell. The `config.json` that ships with the plugin is only the starting point.
 
-**Coming from an earlier version:** the first time 0.3.9 runs it copies
-`~/.config/omarchy/plugins/io.github.heinsk.devops-monitor/config.json` to the
-new location, byte for byte, so nothing is lost and nothing to do. The old file
-stays where it is and is never written again; later plugin updates cannot undo
-your settings, because the copy happens only when your file is missing. If the
-new directory cannot be created, the plugin falls back to reading the shipped
-file and the switches on the Configuration tab report the error instead of
-writing anywhere.
-
-The folder is checked every time the file is read: it must belong to you and
-not be writable by other users. A folder of yours that was left too open is
-closed to `0700`. A symlinked folder (GNU Stow, chezmoi) is followed, but is
-refused if other users can write to it, and then the plugin behaves as in the
-previous paragraph.
+- **Coming from an earlier version:** the first time 0.3.9 or later runs, it copies
+  your old `~/.config/omarchy/plugins/io.github.heinsk.devops-monitor/config.json`
+  to the new place, byte for byte, and never writes the old one again. Later plugin
+  updates cannot undo your settings, because the copy happens only when your file is missing.
+- **The folder is checked on every read:** it must be yours and closed to other
+  users (a folder left too open is closed to `0700`; a symlinked one, for example
+  from GNU Stow, is followed unless others can write to it). If it cannot be used,
+  the plugin reads the shipped file and the switches report the error instead of writing.
 
 No provider is enabled in the file the plugin ships with: each one needs the
 CLI you already use for it (`az`, `kubectl`, `gh`), so turn on the ones you
@@ -88,7 +80,7 @@ have. The example below has Azure DevOps on.
 | Key           | Type    | Default | Description                    |
 |---------------|---------|---------|--------------------------------|
 | `azureDevOps` | integer | `60`    | Refresh interval in seconds    |
-| `kubernetes`  | integer | `30`    | Refresh interval in seconds    |
+| `kubernetes`  | integer | `60`    | Refresh interval in seconds    |
 | `github`      | integer | `60`    | Refresh interval in seconds    |
 
 Each provider has its own independent timer. Values are clamped to
@@ -170,7 +162,8 @@ How it behaves:
 
 - An alert is sent only when an item **changes** to a failing state. The first reading after the shell starts is the baseline and never notifies; offline readings are ignored.
 - Alerts are sent with `notify-send` (package `libnotify`, `/usr/bin/notify-send`), which talks to your notification server (mako on Omarchy) over the standard D-Bus interface. The plugin checks at startup that it exists and the Configuration tab shows **Delivery: notify-send found / not found**. Without it desktop alerts are disabled: the **Silence** controls are hidden, the Notifications card says "Unavailable — notify-send not found" and nothing is sent, while the panel and the bar counter keep working.
-- **Silence**: with notifications on, each provider header has a **Silence** control (1 hour, until 08:00, indefinitely). Problems that appear while silenced are consumed silently, so unmuting never replays them. Silences are kept in `$XDG_STATE_HOME/io.github.heinsk.devops-monitor/state.json` (default `~/.local/state/...`), a private file (0600) in a private folder (0700); the same file keeps the order of the provider cards on the Status tab (only the three provider names, in order; see [Reorder providers](../README.md#reorder-providers)). The plugin writes outside its own config only this file and the Kubernetes history (`history.json`, see below).
+- **Silence**: with notifications on, each provider header has a **Silence** control (1 hour, until 08:00, indefinitely). Problems that appear while silenced are consumed silently, so unmuting never replays them. Silences survive restarting the shell.
+- **State file:** `$XDG_STATE_HOME/io.github.heinsk.devops-monitor/state.json` (default `~/.local/state/...`), private (0600) in a private folder (0700). It holds the silences (times) and the order of the provider cards on the Status tab (only the three provider names, in order; see [Reorder providers](../README.md#reorder-providers)). Besides your config, the plugin writes only this file and the Kubernetes history (`history.json`, see below).
 - The bar shows a problem count (`! 7`) and the tooltip lists the count per provider.
 - The Configuration tab has a **Desktop alerts** switch under **Notifications** (shown only when `notify-send` exists). It writes `notifications.enabled` in `config.json` the same way the provider switches write `providers.*`, and a config without a `notifications` block gets `{ "enabled": true }`. The other settings are shown read-only; edit them in `config.json`.
 - **Testing with mock data:** Omarchy reloads a plugin whenever a file inside its folder changes, and after a reload the first reading is the new baseline, so editing `mock/*.json` in place never produces an alert. Keep the mock outside the folder and link it: `cp mock/azure-devops.json ~/azure-devops-mock.json && mv mock/azure-devops.json mock/azure-devops.json.orig && ln -s ~/azure-devops-mock.json mock/azure-devops.json`, then edit the copy in your home folder.
@@ -194,8 +187,9 @@ The last 24 hours of every Kubernetes cluster. **On unless you set `"enabled": f
 | Key        | Type    | Default | Description                                    |
 |------------|---------|---------|------------------------------------------------|
 | `mockData` | boolean | `false` | Use mock files instead of real CLI/API calls   |
+| `mockError` | object | (none) | With `mockData`, show a provider's error or setup notice instead of its data (see [setup](setup.md#simulating-an-error-state-in-the-panel)) |
 
-Mock files: `mock/azure-devops.json`, `mock/kubernetes.json`, `mock/github-actions.json`
+Mock files: `mock/azure-devops.json`, `mock/kubernetes.json`, `mock/github-actions.json` (`mock/kubernetes-history.json` for the history)
 
 ## Applying Changes
 

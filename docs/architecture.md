@@ -47,7 +47,7 @@
 - On startup: reads `config.json` via `scripts/read_config.py`, then runs Python scripts
 - One refresh timer and watchdog per provider (`refresh.<provider>` seconds, clamped 30–3600); every provider refresh re-reads config first
 - Exposes: `overallStatus`, `lastUpdated`, `refreshing`, `azureDevOps`, `kubernetes`, `github`, per-provider `azureRefreshing` / `kubernetesRefreshing` / `githubRefreshing` / `azureLastUpdated` / `kubernetesLastUpdated` / `githubLastUpdated`
-- Functions: `refresh()` (all), `refreshProvider(name)`, `setProviderEnabled(name, bool)` (persists `providers.<name>` via `scripts/write_config.py`, then refreshes that provider)
+- Functions: `refresh()` (all), `refreshProvider(name)`, `setProviderEnabled(name, bool)` (persists `providers.<name>` via `scripts/write_config.py`, then refreshes that provider), `setProviderOrder(list)` (the card order, saved with `scripts/state_store.py order`)
 - Uses `Process` + `StdioCollector` from `Quickshell.Io`
 
 ### `Panel.qml`
@@ -155,7 +155,6 @@
 - The "what to do next" card shown when a provider cannot work: a missing CLI (amber), a failed read (red) or nothing configured yet (blue). It also replaces the plain warning of a cluster whose API server does not answer
 - Driven by the optional `notice` object that the provider scripts send next to the error (built by `scripts/provider_notice.py`, fixed text only); without one it shows the plain error line, so a new provider needs no extra markup
 - Commands are only displayed and copied to the clipboard (`wl-copy`, argument array, no shell); nothing in the panel runs them. All text is plain and bounded again in QML
-- Provider-script test doubles and the Python tests live in `tests/` (see `docs/testing.md`)
 
 ### `Notifier.qml` / `SilenceControl.qml` / `scripts/state_store.py`
 
@@ -210,6 +209,7 @@ io.github.heinsk.devops-monitor/
 |   |-- K8sClusterDetail.qml, K8sIssueRow.qml, NamespaceRow.qml, NamespaceChips.qml  <- Kubernetes detail views
 |   |-- HistoryStrip.qml, MiniStrip.qml, HistoryBlock.qml, ActionButton.qml           <- Kubernetes history
 |   +-- ...              <- the rest of the components
+|-- tests/               <- test doubles and Python tests (see docs/testing.md)
 |-- scripts/
 |   |-- config_path.py   <- where config.json lives, and the one-time copy out
 |   |-- read_config.py   <- hardened reader
