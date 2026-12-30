@@ -1809,7 +1809,7 @@ Panel {
                         Repeater {
                             model: [
                                 { label: "Keeps", value: "24 hours" },
-                                { label: "Sample every", value: "5 minutes, while the panel or the bar is running" },
+                                { label: "Recorded", value: "On every Kubernetes refresh, while the panel or the bar is running" },
                                 { label: "Stored in", value: "~/.local/state/io.github.heinsk.devops-monitor/history.json" },
                                 { label: "Saves", value: "Only counts and severity, never names of pods, images or messages" }
                             ]
