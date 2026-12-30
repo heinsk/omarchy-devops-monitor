@@ -93,7 +93,8 @@ Panel {
         PanelKeyCatcher {
             id: keyCatcher
             anchors.fill: parent
-            onCloseRequested: root.close()
+            // Esc while a card is being dragged puts it back; otherwise it closes the panel.
+            onCloseRequested: { if (providerStack.dragName !== "") providerStack.abortDrag(); else root.close() }
             onTabRequested: function(dir) { root.switchPanel(dir) }
 
             // Security: only open validated HTTPS Azure DevOps URLs. The script already
@@ -430,11 +431,131 @@ Panel {
                             onExpandAll: root.setAllCollapsed(false)
                         }
 
+                        // The three provider cards, in the order the person chose. Dragging a card
+                        // by its handle (DragHandle) moves it; the order is saved by the Service in
+                        // the private state file. A Column cannot reorder its children, so each card
+                        // is placed by hand: its y is the height of the visible cards before it.
+                        // While a card is dragged it keeps its slot (shown as a dashed outline) and
+                        // follows the pointer; the others stay still until it is dropped.
+                        Item {
+                            id: providerStack
+                            objectName: "providerStack"
+                            width: parent.width
+                            visible: shownCount > 0
+                            height: stackHeight()
+
+                            readonly property real gap: Style.space(8)
+                            readonly property var order: root.service ? root.service.providerOrder
+                                                                      : ["azureDevOps", "kubernetes", "github"]
+                            readonly property int shownCount: (shown("azureDevOps") ? 1 : 0)
+                                                            + (shown("kubernetes") ? 1 : 0)
+                                                            + (shown("github") ? 1 : 0)
+                            readonly property color accent: "#4a90d9"
+                            property string dragName: ""      // the card being dragged, "" when none
+                            property real dragDy: 0           // how far it is from its slot
+                            property bool ignoring: false     // after Esc: ignore the rest of that press
+
+                            function shown(name) {
+                                return !!root.service && !!root.service[name] && root.service[name].status !== "disabled"
+                            }
+                            function card(name) {
+                                return name === "azureDevOps" ? azureCard : (name === "kubernetes" ? k8sCard : githubCard)
+                            }
+                            function yOf(name) {
+                                var y = 0
+                                for (var i = 0; i < order.length; i++) {
+                                    if (order[i] === name) return y
+                                    if (shown(order[i])) y += card(order[i]).height + gap
+                                }
+                                return y
+                            }
+                            function stackHeight() {
+                                var h = 0, n = 0
+                                for (var i = 0; i < order.length; i++)
+                                    if (shown(order[i])) { h += card(order[i]).height; n++ }
+                                return h + gap * Math.max(0, n - 1)
+                            }
+                            function liftOf(name) { return dragName === name ? dragDy : 0 }
+                            // The other cards fade while one is dragged, so the lifted card stays readable over them.
+                            function dimOf(name) { return dragName === "" || dragName === name ? 1 : 0.3 }
+
+                            // The visible cards other than the one being dragged, top to bottom.
+                            function others() {
+                                var out = []
+                                for (var i = 0; i < order.length; i++)
+                                    if (order[i] !== dragName && shown(order[i])) out.push(order[i])
+                                return out
+                            }
+                            // How many of the other cards the dragged one has passed: it passes a card
+                            // when its leading edge (bottom going down, top going up) crosses that card's
+                            // middle. With no movement this is the card's own place, so nothing changes.
+                            function targetIndex() {
+                                var top = yOf(dragName) + dragDy
+                                var edge = dragDy > 0 ? top + card(dragName).height : top
+                                var list = others(), n = 0
+                                for (var i = 0; i < list.length; i++)
+                                    if (yOf(list[i]) + card(list[i]).height / 2 < edge) n++
+                                return n
+                            }
+                            // The order if the card were dropped now. Hidden (disabled) providers keep their place.
+                            function dropOrder() {
+                                var list = others(), t = targetIndex(), out = [], placed = false
+                                var before = t < list.length ? list[t] : ""
+                                var last = list.length > 0 ? list[list.length - 1] : ""
+                                for (var i = 0; i < order.length; i++) {
+                                    var name = order[i]
+                                    if (name === dragName) continue
+                                    if (name === before) { out.push(dragName); placed = true }
+                                    out.push(name)
+                                    if (before === "" && name === last) { out.push(dragName); placed = true }
+                                }
+                                if (!placed) out.push(dragName)
+                                return out
+                            }
+                            function dropLineY() {
+                                var list = others(), t = targetIndex()
+                                if (list.length === 0) return 0
+                                if (t < list.length) return Math.max(0, yOf(list[t]) - gap / 2 - 1)
+                                var lastName = list[list.length - 1]
+                                return yOf(lastName) + card(lastName).height + gap / 2 - 1
+                            }
+
+                            function dragMoved(name, dy) {
+                                if (ignoring || !shown(name)) return
+                                if (dragName === "") {
+                                    if (Math.abs(dy) < Style.space(4)) return    // a click is not a drag
+                                    dragName = name
+                                }
+                                if (dragName !== name) return
+                                var low = -yOf(name)
+                                var high = stackHeight() - card(name).height - yOf(name)
+                                dragDy = Math.max(low, Math.min(high, dy))
+                            }
+                            // Dropped: save the new order, unless the pointer left the panel sideways.
+                            function dragFinished(name, sceneX) {
+                                var wasIgnoring = ignoring
+                                ignoring = false
+                                if (wasIgnoring || dragName !== name) { cancelDrag(); return }
+                                var x = mapFromItem(null, sceneX, 0).x
+                                var inside = x >= -gap && x <= width + gap
+                                var next = dropOrder()
+                                cancelDrag()
+                                if (inside && root.service) root.service.setProviderOrder(next)
+                            }
+                            function cancelDrag() { dragName = ""; dragDy = 0 }
+                            // Esc while dragging: put the card back and ignore the rest of that press.
+                            function abortDrag() { if (dragName !== "") { ignoring = true; cancelDrag() } }
+
                         // Azure DevOps card (label + refresh, banner, projects)
                         SectionCard {
+                            id: azureCard
+                            objectName: "azureCard"
                             tint: root.barForeground
                             spacing: Style.space(4)
-                            visible: !!root.service && root.service.azureDevOps.status !== "disabled"
+                            visible: providerStack.shown("azureDevOps")
+                            y: providerStack.yOf("azureDevOps") + providerStack.liftOf("azureDevOps")
+                            z: providerStack.dragName === "azureDevOps" ? 10 : 0
+                            opacity: providerStack.dimOf("azureDevOps")
 
                         // Azure DevOps label + per-provider refresh
                         Item {
@@ -452,6 +573,16 @@ Panel {
                         Row {
                             id: azureLabelRow
                             spacing: Style.space(8)
+
+                            DragHandle {
+                                objectName: "azureDragHandle"
+                                visible: providerStack.shownCount >= 2
+                                tint: root.barForeground
+                                anchors.verticalCenter: parent.verticalCenter
+                                onMoved: function(dy) { providerStack.dragMoved("azureDevOps", dy) }
+                                onFinished: function(dy, sceneX) { providerStack.dragFinished("azureDevOps", sceneX) }
+                                onCancelled: providerStack.cancelDrag()
+                            }
 
                             CollapseChevron {
                                 open: !root.collapsed.azureDevOps
@@ -598,10 +729,14 @@ Panel {
 
                         // Kubernetes card (label + refresh, banner, clusters)
                         SectionCard {
+                            id: k8sCard
+                            objectName: "k8sCard"
                             tint: root.barForeground
-                            visible: root.service && root.service.kubernetes
-                                && root.service.kubernetes.status !== "disabled"
+                            visible: providerStack.shown("kubernetes")
                             spacing: Style.space(4)
+                            y: providerStack.yOf("kubernetes") + providerStack.liftOf("kubernetes")
+                            z: providerStack.dragName === "kubernetes" ? 10 : 0
+                            opacity: providerStack.dimOf("kubernetes")
 
                             Item {
                                 width: parent.width
@@ -618,6 +753,16 @@ Panel {
                             Row {
                                 id: k8sLabelRow
                                 spacing: Style.space(8)
+
+                                DragHandle {
+                                    objectName: "k8sDragHandle"
+                                    visible: providerStack.shownCount >= 2
+                                    tint: root.barForeground
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    onMoved: function(dy) { providerStack.dragMoved("kubernetes", dy) }
+                                    onFinished: function(dy, sceneX) { providerStack.dragFinished("kubernetes", sceneX) }
+                                    onCancelled: providerStack.cancelDrag()
+                                }
 
                                 CollapseChevron {
                                     open: !root.collapsed.kubernetes
@@ -797,9 +942,14 @@ Panel {
 
                         // GitHub Actions card (label + refresh, banner, repositories)
                         SectionCard {
+                            id: githubCard
+                            objectName: "githubCard"
                             tint: root.barForeground
-                            visible: !!root.service && root.service.github.status !== "disabled"
+                            visible: providerStack.shown("github")
                             spacing: Style.space(4)
+                            y: providerStack.yOf("github") + providerStack.liftOf("github")
+                            z: providerStack.dragName === "github" ? 10 : 0
+                            opacity: providerStack.dimOf("github")
 
                             Item {
                                 width: parent.width
@@ -816,6 +966,16 @@ Panel {
                                 Row {
                                     id: githubLabelRow
                                     spacing: Style.space(8)
+
+                                    DragHandle {
+                                        objectName: "githubDragHandle"
+                                        visible: providerStack.shownCount >= 2
+                                        tint: root.barForeground
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        onMoved: function(dy) { providerStack.dragMoved("github", dy) }
+                                        onFinished: function(dy, sceneX) { providerStack.dragFinished("github", sceneX) }
+                                        onCancelled: providerStack.cancelDrag()
+                                    }
 
                                     CollapseChevron {
                                         open: !root.collapsed.github
@@ -912,6 +1072,56 @@ Panel {
                                     onToggleJob: function(key, open) { root.toggleJob(key, open) }
                                 }
                             }
+                        }
+
+                        // Where the lifted card was, and where it would land
+                        DropSlot {
+                            visible: providerStack.dragName !== ""
+                            x: 0
+                            y: providerStack.dragName !== "" ? providerStack.yOf(providerStack.dragName) : 0
+                            width: providerStack.width
+                            height: providerStack.dragName !== "" ? providerStack.card(providerStack.dragName).height : 0
+                            tint: root.barForeground
+                        }
+                        Rectangle {
+                            objectName: "dropLine"
+                            visible: providerStack.dragName !== ""
+                                && providerStack.dropOrder().join() !== providerStack.order.join()
+                            x: 0
+                            y: providerStack.dragName !== "" ? providerStack.dropLineY() : 0
+                            width: providerStack.width
+                            height: 2
+                            radius: 1
+                            color: providerStack.accent
+                            z: 12
+                        }
+                        Rectangle {
+                            objectName: "liftedFrame"
+                            visible: providerStack.dragName !== ""
+                            x: 0
+                            y: providerStack.dragName !== "" ? providerStack.card(providerStack.dragName).y : 0
+                            width: providerStack.width
+                            height: providerStack.dragName !== "" ? providerStack.card(providerStack.dragName).height : 0
+                            radius: Style.space(6)
+                            color: "transparent"
+                            border.width: 2
+                            border.color: providerStack.accent
+                            z: 11
+                        }
+                        }
+
+                        // The order could not be saved: it still applies until the shell restarts.
+                        Text {
+                            objectName: "orderError"
+                            textFormat: Text.PlainText
+                            visible: !!root.service && root.service.orderError !== ""
+                            width: parent.width
+                            wrapMode: Text.WordWrap
+                            text: "The card order could not be saved (it lasts until the shell restarts): "
+                                  + (root.service ? root.service.orderError : "")
+                            color: "#e05050"
+                            font.family: root.bar ? root.bar.fontFamily : Style.font.family
+                            font.pixelSize: Style.font.caption
                         }
                     }
                 }

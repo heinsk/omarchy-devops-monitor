@@ -18,7 +18,7 @@ python3 tests/test_notices.py     # a single test file
 | `test_k8s_errors.py` | kubectl failures turn into one readable message, never raw log dumps |
 | `test_k8s_large.py` | Big clusters: paged reads, memory / object / page / time caps, hostile objects and context names |
 | `test_hardening.py` | Text from the services is stripped of control, zero-width and bidirectional characters; Azure DevOps links must point to a real Azure DevOps host (no `user@` tricks); a failed state write leaves no temporary file |
-| `test_state_store.py` | The silence state file: private permissions, symlinks refused, corrupt or huge files ignored, concurrent writers |
+| `test_state_store.py` | The state file (silences and card order): private permissions, symlinks refused, corrupt or huge files ignored, the order always the three known names, one kind of write never loses the other, concurrent writers |
 | `test_history_store.py` | The Kubernetes history: slots, gaps as "no data", 24-hour retention, restarts by difference (counter going down, no baseline), clock-aligned hourly blocks, nothing from the cluster stored, private permissions, symlinks refused, corrupt / hostile / oversized files, the size cap and concurrent writers |
 | `test_k8s_history.py` | `kubernetes.py --history`: what is recorded and what the panel gets, offline clusters, a failed pod query, mock mode writes nothing, a broken state folder never breaks the payload |
 | `test_job_detail.py` | Jobs, tasks and error messages (Azure DevOps timeline and releases, GitHub jobs and annotations): parsing, caps, text cleaning, argument validation, read-only requests, mock mode |
@@ -178,6 +178,19 @@ Silence control in a header: the card must NOT collapse. **Collapse all** and
 **Expand all** (shown with two or more providers on) change all cards at once.
 Restart the plugin: every card starts open again (the state is not saved).
 
+### Test reordering providers
+
+With two or more providers on, press the six-dot grip at the start of a card
+header and drag: the card stays outlined, the others fade, a blue line shows
+where it lands. Drop it, close and reopen the panel, and restart the shell: the
+order must stay. A click on the grip (no movement) must not collapse the card;
+**Esc** while dragging puts the card back; letting go far to the side of the panel
+changes nothing. Switch one provider off in `config.json`: the others still drag,
+and with only one left there is no grip. `cat ~/.local/state/io.github.heinsk.devops-monitor/state.json`
+shows only `version`, `mute` and `order` (three names). Make the folder unwritable
+(`chmod 500 ~/.local/state/io.github.heinsk.devops-monitor`, then `chmod 700` to undo)
+and drag: the new order shows, with a red line saying it was not saved.
+
 ## 5. Pre-commit checklist
 
 Enable the hooks once per clone — they refuse a commit that is not the owner's,
@@ -210,6 +223,7 @@ rewriting them would break the marketplace listing.
 [ ] Expanding a failed row shows its jobs, tasks and error message
 [ ] About tab shows the summary and the animation; it stops when leaving the tab
 [ ] Clicking a provider header collapses it and shows its summary; refresh and Silence do not collapse it
+[ ] Dragging a card by its grip reorders the cards, the order survives a restart, and a click on the grip does not collapse the card
 [ ] Failed pipeline shows red status
 [ ] Last column shows previous run status
 [ ] ScrollView works when many pipelines exist

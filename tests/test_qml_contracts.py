@@ -304,4 +304,31 @@ check("history text is always drawn as plain text", "textFormat: Text.PlainText\
 check("the shipped config.json has no history key (it must not change between versions)",
       "history" not in json.loads((REPO / "config.json").read_text()))
 
+# Reordering the provider cards: only the handle drags, the order is three provider
+# names kept in the private state file, and nothing from QML reaches a command unchecked.
+svc_src = (REPO / "Service.qml").read_text()
+handle = (UI / "DragHandle.qml").read_text()
+for name, obj in (("azureDevOps", "azureDragHandle"), ("kubernetes", "k8sDragHandle"), ("github", "githubDragHandle")):
+    check("%s has its own drag handle, wired to its own name" % name,
+          'objectName: "%s"' % obj in panel and 'providerStack.dragMoved("%s", dy)' % name in panel
+          and 'providerStack.dragFinished("%s", sceneX)' % name in panel, name)
+    check("%s card is placed by the stack, not by a Column" % name,
+          'y: providerStack.yOf("%s") + providerStack.liftOf("%s")' % (name, name) in panel, name)
+check("the handles are hidden when fewer than two providers are on",
+      panel.count("visible: providerStack.shownCount >= 2") == 3)
+check("only the handle drags: it is a MouseArea that keeps the press from the scrolling panel",
+      "MouseArea {" in handle and "preventStealing: true" in handle and "DragHandler" not in handle)
+check("Esc puts a dragged card back before it can close the panel",
+      'if (providerStack.dragName !== "") providerStack.abortDrag(); else root.close()' in panel)
+check("dropping saves through the service, and only inside the panel",
+      "if (inside && root.service) root.service.setProviderOrder(next)" in panel)
+check("the order reaches the script only after being cleaned to the three known names",
+      "var next = _cleanOrder(list)" in svc_src and '"/scripts/state_store.py", "order"].concat(next)' in svc_src)
+check("a late startup read cannot undo an order chosen meanwhile",
+      "if (!root._orderChosen) root.providerOrder" in svc_src and "_orderChosen = true" in svc_src)
+check("a failed save of the order is shown, in plain text",
+      'objectName: "orderError"' in panel and "textFormat: Text.PlainText" in panel.split('objectName: "orderError"')[1][:200])
+check("the order is not written to config.json", "write_config" not in svc_src.split("function setProviderOrder")[1].split("function ")[0])
+
+
 finish()

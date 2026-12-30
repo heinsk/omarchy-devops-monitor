@@ -43,6 +43,11 @@ Item {
     // Silenced providers: name -> epoch seconds when the silence ends, or -1 = until unmuted.
     property var muted: ({})
     property string muteError: ""      // non-empty when a silence could not be saved to disk
+    // Order of the provider cards on the Status tab. Always the three names, each once;
+    // kept in the same private state file as the silences.
+    property var providerOrder: ["azureDevOps", "kubernetes", "github"]
+    property string orderError: ""     // non-empty when the order could not be saved to disk
+    property bool _orderChosen: false  // the person has reordered the cards in this session
     property real nowSecs: Date.now() / 1000   // refreshed by a timer so silences expire in the UI
     // What the bar button shows: the overall mark (+ healthy, ! warning, x critical,
     // o unknown) and, when there are problems, how many ("! 3"; "99+" at most).
@@ -256,11 +261,14 @@ Item {
                     if (typeof v === "number" && isFinite(v) && (v === -1 || v > 0)) m[names[i]] = v
                 }
                 root.muted = m
+                // The startup read must not undo an order the person set while it was running.
+                if (!root._orderChosen) root.providerOrder = root._cleanOrder(obj ? obj.order : null)
             } catch(e) { /* unreadable state: keep what we have */ }
         }
     }
 
     property string _stateErr: ""
+    property string _writing: ""       // "mute" or "order": what the running writer is saving
     Process {
         id: stateWriter
         running: false
@@ -269,8 +277,10 @@ Item {
             onStreamFinished: root._stateErr = text
         }
         onExited: function(exitCode) {
-            root.muteError = exitCode === 0 ? "" : String(root._stateErr || "could not save the silence")
+            var msg = exitCode === 0 ? "" : String(root._stateErr || "could not save it")
                 .replace(/[^\x20-\x7E]/g, "").substring(0, 120)
+            if (root._writing === "order") root.orderError = msg
+            else root.muteError = msg
             if (root._muteQueue.length > 0) {
                 var next = root._muteQueue[0]
                 root._muteQueue = root._muteQueue.slice(1)
@@ -751,6 +761,30 @@ Item {
         _setMute(name, until)
     }
 
+    // The three provider names, each once: the given ones first (unknown and repeated
+    // names dropped), the missing ones after, in the default order.
+    function _cleanOrder(list) {
+        var all = ["azureDevOps", "kubernetes", "github"]
+        var out = []
+        if (Array.isArray(list))
+            for (var i = 0; i < list.length; i++)
+                if (all.indexOf(list[i]) >= 0 && out.indexOf(list[i]) < 0) out.push(list[i])
+        for (var j = 0; j < all.length; j++)
+            if (out.indexOf(all[j]) < 0) out.push(all[j])
+        return out
+    }
+
+    // Shows the cards in this order right away, then saves it (scripts/state_store.py).
+    function setProviderOrder(list) {
+        var next = _cleanOrder(list)
+        if (next.join() === providerOrder.join()) return
+        providerOrder = next
+        _orderChosen = true
+        var cmd = ["/usr/bin/python3", root._pluginDir + "/scripts/state_store.py", "order"].concat(next)
+        if (stateWriter.running) _muteQueue = _muteQueue.concat([cmd])
+        else _runStateWriter(cmd)
+    }
+
     function unmuteProvider(name) {
         if (name !== "azureDevOps" && name !== "kubernetes" && name !== "github") return
         _setMute(name, 0)
@@ -833,6 +867,7 @@ Item {
 
     function _runStateWriter(cmd) {
         _stateErr = ""
+        _writing = cmd[2]
         stateWriter.command = cmd
         stateWriter.running = true
     }

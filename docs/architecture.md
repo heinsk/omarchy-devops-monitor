@@ -163,7 +163,14 @@
 - `Service.qml` owns the notifier, the silence state and the problem counter used by the bar (`barMark`, `barTooltip`)
 - `SilenceControl` is the inline "Silence" chip row in each provider header
 - The Configuration tab's **Desktop alerts** switch calls `Service.setNotificationsEnabled()`, which runs `scripts/write_config.py notifications <true|false>` (only `notifications.enabled` can be changed)
-- `scripts/state_store.py` reads and writes the silences in a private state file (0700 folder, 0600 file, no symlinks, file lock, atomic rename, 16 KiB cap)
+- `scripts/state_store.py` reads and writes the silences and the card order in a private state file (0700 folder, 0600 file, no symlinks, file lock, atomic rename, 16 KiB cap). `read` always succeeds and returns `{"mute": ..., "order": [...]}`; `order` is always the three provider names, each once (unknown or repeated names are dropped, missing ones appended in the default order). `order <p> <p> <p>` rejects anything but the three names, and a silence write and an order write each keep the other's data
+
+### `DragHandle.qml` / `DropSlot.qml` (reordering the provider cards)
+
+- The three provider cards sit in an `Item` (`providerStack`) instead of a `Column`, because a `Column` cannot reorder its children: each card's `y` is the height of the visible cards before it in `Service.providerOrder`. Cards of a switched-off provider are not visible, take no room and keep their place in the order
+- `DragHandle` (six dots in each header) is a plain `MouseArea`, not a pointer handler, so the press never reaches the collapse click underneath and the scrolling panel cannot steal it (`preventStealing`). It only reports how far the pointer moved, in window pixels (the card moves with the pointer, so item coordinates would drift)
+- While dragging, the card keeps its slot (`DropSlot`, a dashed outline) and follows the pointer, clamped to the stack; the other cards stay still and fade. The card is dropped before the first other card whose middle its leading edge has crossed; nothing is saved while dragging
+- Drop: `Service.setProviderOrder(list)` cleans the list to the three known names, shows it at once and saves it with `state_store.py order`. Esc (`abortDrag`) or a drop far to the side cancels. A failed save sets `orderError`, shown as one line under the cards; a late startup read cannot undo an order chosen meanwhile (`_orderChosen`)
 
 ### `NamespaceChips.qml`
 
@@ -207,7 +214,7 @@ io.github.heinsk.devops-monitor/
 |   |-- config_path.py   <- where config.json lives, and the one-time copy out
 |   |-- read_config.py   <- hardened reader
 |   |-- write_config.py  <- hardened single-boolean writer
-|   |-- state_store.py   <- silences
+|   |-- state_store.py   <- silences and card order
 |   |-- history_store.py <- 24-hour Kubernetes history
 |   |-- azure_devops.py  <- Azure DevOps CLI wrapper
 |   |-- kubernetes.py    <- kubectl wrapper
@@ -226,7 +233,7 @@ changes:
 
 ```
 ~/.config/io.github.heinsk.devops-monitor/config.json   <- the configuration
-~/.local/state/io.github.heinsk.devops-monitor/state.json <- silences
+~/.local/state/io.github.heinsk.devops-monitor/state.json <- silences and card order
 ~/.local/state/io.github.heinsk.devops-monitor/history.json <- Kubernetes history (24 h)
 ```
 

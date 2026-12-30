@@ -121,6 +121,14 @@ Click the header of a provider card (Azure DevOps, Kubernetes, GitHub Actions) t
 - Collapsing only hides the card. The data keeps refreshing and desktop alerts keep working.
 - The state is kept while the panel is running and is **not saved**: after Omarchy restarts or the plugin reloads, every card starts open. This is on purpose — nothing worth a file write happens on a click.
 
+### Reorder providers
+
+With two or more providers on, each card header starts with a grip of six dots. Press it and drag the card up or down: the card stays outlined where it was, the others fade, and a blue line shows where it will land. Release to drop it; **Esc** (or letting go far to the side of the panel) puts it back. Only the grip drags, so a click on the rest of the header still collapses the card and the panel still scrolls. Collapse a long card first (**Collapse all**) if you need to move it past a tall one.
+
+- The order is remembered between sessions in the private `state.json` (see [Configuration](docs/configuration.md#notifications)), next to the silences: it holds only the three provider names, in order. `config.json` is not touched.
+- A provider that is switched off keeps its place in the order and takes no room; it appears where it was when you switch it on again.
+- If the file cannot be read, the cards use the default order (Azure DevOps, Kubernetes, GitHub Actions); if it cannot be written, the new order lasts until the shell restarts and the panel says so.
+
 Kubernetes clusters use their own columns: **Cluster**, **Status** (`Healthy` / `Warning` / `Offline`), **Nodes**, **Pods** and **Deployments** ready.
 
 ### Kubernetes details
@@ -320,7 +328,7 @@ They cover the three provider scripts with test doubles for `az`, `kubectl` and 
 - All subprocess output is treated as untrusted input.
 - Cluster data is read in bounded pieces: Kubernetes lists are fetched page by page (`kubectl get --raw`, 50 objects per request), each page is size-capped, every object is reduced to a few short fields as soon as it arrives, and the `kubectl` process runs with a 1 GiB memory limit. A cluster with huge annotations cannot make the plugin (or `kubectl`) exhaust memory.
 - Links are opened in the browser only after two checks (the script and the panel): HTTPS, a real Azure DevOps host or `github.com`, no user information (`https://dev.azure.com:443@evil.com/` is refused), no spaces or control characters. Names and messages from the services are reduced to printable text (no control, zero-width or bidirectional-override characters) before they are shown or sent in a notification.
-- Desktop alerts are opt-in (`notifications.enabled`), are sent with `notify-send` as an argument array (no shell) and their text is cleaned first. Silences and the Kubernetes history are the only things the plugin stores outside its config: two small private files (`state.json` and `history.json`, mode 0600, in a 0700 folder) in `$XDG_STATE_HOME`; `state.json` holds provider names and times only, `history.json` holds counts and severity (see [Kubernetes history](#kubernetes-history)). Copy buttons (setup commands, run links, error messages) put text on the clipboard with `wl-copy` and nothing in the panel runs the copied text; a link is copied only if it passes the same check as the Open link icon. Job details are read on demand with GET-only requests (`scripts/job_detail.py`).
+- Desktop alerts are opt-in (`notifications.enabled`), are sent with `notify-send` as an argument array (no shell) and their text is cleaned first. Silences, the order of the provider cards and the Kubernetes history are the only things the plugin stores outside its config: two small private files (`state.json` and `history.json`, mode 0600, in a 0700 folder) in `$XDG_STATE_HOME`; `state.json` holds provider names and times only (the silences and the card order), `history.json` holds counts and severity (see [Kubernetes history](#kubernetes-history)). Copy buttons (setup commands, run links, error messages) put text on the clipboard with `wl-copy` and nothing in the panel runs the copied text; a link is copied only if it passes the same check as the Open link icon. Job details are read on demand with GET-only requests (`scripts/job_detail.py`).
 - Scripts run with your user permissions — review the code before installing.
 
 ---
