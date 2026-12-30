@@ -56,6 +56,15 @@ Panel {
         for (var i = 0; i < providerNames.length; i++) next[providerNames[i]] = !!value
         collapsed = next
     }
+    // Which clusters have their history strip folded away (key -> true). Memory only,
+    // like the collapsed cards: the strips start visible. The history keeps being recorded.
+    property var historyHidden: ({})
+    function setHistoryHidden(key, hidden) {
+        var next = {}
+        for (var k in historyHidden) next[k] = historyHidden[k]
+        if (hidden) next[key] = true; else delete next[key]
+        historyHidden = next
+    }
     function setK8sView(key, open, all) {
         var next = {}
         for (var k in k8sView) next[k] = k8sView[k]
@@ -933,6 +942,8 @@ Panel {
                                         fontFamily: root.bar ? root.bar.fontFamily : Style.font.family
                                         expanded: !!(root.k8sView[clusterBlock.stateKey] && root.k8sView[clusterBlock.stateKey].open)
                                         showAll: !!(root.k8sView[clusterBlock.stateKey] && root.k8sView[clusterBlock.stateKey].all)
+                                        historyHidden: !!root.historyHidden[clusterBlock.stateKey]
+                                        onHistoryHiddenToggled: function(hidden) { root.setHistoryHidden(clusterBlock.stateKey, hidden) }
                                         onExpandedToggled: function(open) { root.setK8sView(clusterBlock.stateKey, open, false) }
                                         onShowAllToggled: function(all) { root.setK8sView(clusterBlock.stateKey, true, all) }
                                     }

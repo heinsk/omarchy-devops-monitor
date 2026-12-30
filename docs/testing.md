@@ -178,6 +178,15 @@ Silence control in a header: the card must NOT collapse. **Collapse all** and
 **Expand all** (shown with two or more providers on) change all cards at once.
 Restart the plugin: every card starts open again (the state is not saved).
 
+### Test hiding the history strips
+
+Open a cluster that shows **LAST 24 H**. Click the title: the strip, the restart
+bars and the axis fold into `▸ LAST 24 H hidden`, and the namespace rows lose
+their small strips and get their wide bar back. Only that cluster changes; a
+second cluster keeps its strip. Click again: everything returns. Restart the
+shell: the strips are visible again (nothing is saved, and
+`state.json` / `history.json` are not touched by the click).
+
 ### Test reordering providers
 
 With two or more providers on, press the six-dot grip at the start of a card

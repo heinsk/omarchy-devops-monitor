@@ -140,7 +140,7 @@ Kubernetes clusters use their own columns: **Cluster**, **Status** (`Healthy` / 
 
 ### Kubernetes history
 
-On by default; the **Kubernetes history** card on the Configuration tab has the **Record history** switch (it writes `history.enabled`) and **Clear history**. It keeps 24 hours in `history.json` next to `state.json` (private file, 0600, in a 0700 folder under `$XDG_STATE_HOME`). It stores only the cluster names, severities, restart counts and namespace names: never pod names, images, messages or credentials. Turn it off and the panel looks exactly as in 0.3.9. Details in [`docs/configuration.md`](docs/configuration.md#history).
+On by default; the **Kubernetes history** card on the Configuration tab has the **Record history** switch (it writes `history.enabled`) and **Clear history**. It keeps 24 hours in `history.json` next to `state.json` (private file, 0600, in a 0700 folder under `$XDG_STATE_HOME`). It stores only the cluster names, severities, restart counts and namespace names: never pod names, images, messages or credentials. Turn it off and the panel looks exactly as in 0.3.9. To free some room without turning it off, click **▾ LAST 24 H** above a cluster's strip: its strip, restart bars and the small strips of its namespaces fold away (**▸ LAST 24 H · hidden**) and a second click brings them back. It is per cluster, only hides the view (the history keeps being recorded) and is **not saved**: after a restart the strips are visible again. Details in [`docs/configuration.md`](docs/configuration.md#history).
 
 ### Notices: what to do next
 

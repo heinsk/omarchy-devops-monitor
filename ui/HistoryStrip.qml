@@ -8,12 +8,18 @@ import qs.Commons
 // Hovering a block says when it was and what it recorded. Anything the history
 // could not do (not saved, file replaced, still collecting) is said in a line
 // of text; the rest of the card is never affected.
+// The title is a button: it folds the strip away (hidden) and brings it back.
+// That only hides it, the history keeps being recorded; the parent keeps the
+// state and this item only reports the click.
 Column {
     id: root
 
     property var history: null
     property color textColor: "white"
     property var fontFamily: Style.font.family
+    property bool hidden: false
+
+    signal hiddenToggled(bool hidden)
 
     readonly property int slots: 48
     readonly property real slotMs: 30 * 60 * 1000
@@ -79,22 +85,62 @@ Column {
         font.pixelSize: Style.font.caption
     }
 
-    Text {
+    Item {
+        id: titleRow
+        objectName: "historyTitle"
         visible: root.hasData
-        text: "LAST 24 H"
-        leftPadding: Style.space(2)
-        topPadding: Style.space(4)
-        color: root.textColor
-        font.family: root.fontFamily
-        font.pixelSize: Style.font.caption
-        font.bold: true
-        opacity: 0.4
+        width: root.width
+        height: title.implicitHeight + Style.space(6)
+
+        Rectangle {
+            anchors.fill: parent
+            radius: Style.space(4)
+            color: root.textColor
+            opacity: titleMouse.containsMouse ? 0.08 : 0
+        }
+        Row {
+            x: Style.space(2)
+            y: Style.space(4)
+            spacing: Style.space(6)
+            CollapseChevron {
+                open: !root.hidden
+                tint: root.textColor
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+                id: title
+                text: "LAST 24 H"
+                color: root.textColor
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+                font.bold: true
+                opacity: 0.4
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+                visible: root.hidden
+                text: "hidden"
+                color: root.textColor
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+                opacity: 0.4
+                anchors.verticalCenter: parent.verticalCenter
+            }
+        }
+        MouseArea {
+            id: titleMouse
+            objectName: "historyTitleToggle"
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.hiddenToggled(!root.hidden)
+        }
     }
 
     Item {
         id: chart
         objectName: "historyChart"
-        visible: root.hasData
+        visible: root.hasData && !root.hidden
         width: root.width - Style.space(4)
         x: Style.space(2)
         height: Style.space(12) + Style.space(3) + root.barHeight
@@ -173,17 +219,17 @@ Column {
     }
 
     Item {
-        visible: root.hasData
+        visible: root.hasData && !root.hidden
         width: root.width - Style.space(4)
         x: Style.space(2)
-        height: axisLeft.implicitHeight
+        height: visible ? axisLeft.implicitHeight : 0
         Text { id: axisLeft; text: "24 h ago"; color: root.textColor; opacity: 0.45; font.family: root.fontFamily; font.pixelSize: Style.font.caption }
         Text { anchors.horizontalCenter: parent.horizontalCenter; text: "12 h"; color: root.textColor; opacity: 0.45; font.family: root.fontFamily; font.pixelSize: Style.font.caption }
         Text { anchors.right: parent.right; text: "now"; color: root.textColor; opacity: 0.45; font.family: root.fontFamily; font.pixelSize: Style.font.caption }
     }
 
     Text {
-        visible: root.collecting
+        visible: root.collecting && !root.hidden
         text: "Collecting history… the strip fills in as time passes."
         leftPadding: Style.space(2)
         color: root.textColor

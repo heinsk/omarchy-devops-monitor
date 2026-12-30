@@ -141,7 +141,7 @@
 
 ### `HistoryStrip.qml` / `MiniStrip.qml` / `HistoryBlock.qml` / `ActionButton.qml`
 
-- Draw the `history` object of a cluster (see `docs/providers.md`): `HistoryStrip` is the 48-block strip with the restart bars, axis, hover tooltip and the one-line states (collecting, file replaced, error); `MiniStrip` is the 24-block strip of a namespace row; `HistoryBlock` is one block (an outlined block means no data). They only read data and never write anything. `ActionButton` is the small button of the Kubernetes history card (Clear history, with a confirmation in `Panel.qml`).
+- Draw the `history` object of a cluster (see `docs/providers.md`): `HistoryStrip` is the 48-block strip with the restart bars, axis, hover tooltip and the one-line states (collecting, file replaced, error); `MiniStrip` is the 24-block strip of a namespace row; `HistoryBlock` is one block (an outlined block means no data). They only read data and never write anything. The `LAST 24 H` title of `HistoryStrip` is a button (`historyTitleToggle`) that only emits `hiddenToggled`; `Panel.qml` keeps which clusters are hidden (`historyHidden`, `setHistoryHidden`) in memory, like `collapsed`, and `K8sClusterDetail` passes it down and stops giving its namespace rows their mini-strip while it is on. `ActionButton` is the small button of the Kubernetes history card (Clear history, with a confirmation in `Panel.qml`).
 - `Service.qml` owns `historyEnabled` (on unless `history.enabled === false`), `setHistoryEnabled()` (through `write_config.py history true|false`) and `clearHistory()` (`history_store.py clear`).
 
 ### `K8sClusterDetail.qml` / `K8sIssueRow.qml` / `NamespaceRow.qml`

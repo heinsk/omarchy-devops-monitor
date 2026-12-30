@@ -331,4 +331,19 @@ check("a failed save of the order is shown, in plain text",
 check("the order is not written to config.json", "write_config" not in svc_src.split("function setProviderOrder")[1].split("function ")[0])
 
 
+# Hiding the history strip: per cluster, view only, never saved.
+strip_src = (UI / "HistoryStrip.qml").read_text()
+detail_src = (UI / "K8sClusterDetail.qml").read_text()
+check("the history title is a button that only reports the click",
+      'objectName: "historyTitleToggle"' in strip_src and "onClicked: root.hiddenToggled(!root.hidden)" in strip_src)
+check("a hidden strip folds the chart, the axis and the collecting line away",
+      "visible: root.hasData && !root.hidden" in strip_src and "visible: root.collecting && !root.hidden" in strip_src)
+check("hiding the strip also drops the namespace mini-strips",
+      "if (historyHidden) return \"\"" in detail_src)
+check("which clusters are hidden is kept per cluster, in the panel, in memory",
+      "property var historyHidden: ({})" in panel and "historyHidden: !!root.historyHidden[clusterBlock.stateKey]" in panel)
+check("hiding never reaches the service, a script or a file",
+      "service" not in panel.split("function setHistoryHidden")[1].split("function setK8sView")[0])
+
+
 finish()
