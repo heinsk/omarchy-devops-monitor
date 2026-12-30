@@ -93,79 +93,63 @@ works; an `"error"` says what is missing.
 
 ## 4. Connect Kubernetes (optional)
 
-### Requirements
+Works with any cluster that `kubectl` can reach: cloud, on-premises or a local
+one on your machine. The plugin reads your kubeconfig and never stores credentials.
 
-- `kubectl`, configured with the cluster(s) you want to monitor (`~/.kube/config`)
-
-### Install kubectl
-
-`kubectl` is in Arch's official `extra` repository (unlike `azure-cli`, it doesn't need the AUR):
+**1. Install kubectl**
 
 ```bash
 sudo pacman -S kubectl
 ```
 
-Verify the install:
-
-```bash
-kubectl version --client
-```
-
-If you'd rather track upstream releases directly, the AUR package works too:
-
-```bash
-yay -S kubectl-bin
-```
-
-If your cluster isn't already in your kubeconfig, add it next. For example, for AKS clusters:
-
-```bash
-az aks get-credentials --resource-group YOUR-RG --name YOUR-CLUSTER
-```
-
-### Verify
+**2. Have a cluster in your kubeconfig**
 
 ```bash
 kubectl config get-contexts
 ```
 
-Confirm the context name(s) you want to monitor appear in this list — that's the exact string to use in `contexts` below.
+Each line is a cluster you can monitor; the `NAME` column is the exact string to
+use in `contexts` below. A cloud or company cluster gets into this list with the
+"get credentials" command of its provider. **No cluster to try it on?** Make a
+local one (needs Docker or Podman running):
 
-### Enable in config
+```bash
+sudo pacman -S kind
+kind create cluster --name demo          # the context is called kind-demo
+kubectl create namespace demo-ok
+kubectl -n demo-ok create deployment web --image=nginx --replicas=2
+kubectl create namespace demo-broken
+kubectl -n demo-broken create deployment bad --image=nginx:does-not-exist
+kubectl -n demo-broken run crash --image=busybox -- sh -c "exit 1"
+```
+
+The last three lines add a pod that cannot pull its image and one that keeps
+crashing, so the panel has something to show. Remove everything later with
+`kind delete cluster --name demo`. To see the panel without any cluster, use
+mock data (section 6).
+
+**3. Enable it** in `config.json`:
 
 ```json
 {
-  "providers": {
-    "kubernetes": true
-  },
-  "kubernetes": {
-    "contexts": ["production"],
-    "allContexts": false
-  }
+  "providers": { "kubernetes": true },
+  "kubernetes": { "contexts": ["kind-demo"] }
 }
 ```
 
-- `contexts`: specific context names to monitor (from `kubectl config get-contexts`). Supports multiple.
-- `allContexts`: set to `true` to monitor every context in your kubeconfig — this overrides `contexts` when enabled.
-- If both `contexts` is empty and `allContexts` is `false`, the plugin falls back to whatever `kubectl config current-context` reports.
+- `contexts`: the names to monitor, as many as you want.
+- `allContexts: true` monitors every context in your kubeconfig and overrides `contexts`.
+- With neither, the plugin uses `kubectl config current-context`.
 
-Example monitoring multiple contexts explicitly:
-
-```json
-"kubernetes": {
-  "contexts": ["production", "staging"],
-  "allContexts": false
-}
-```
-
-### Test
+**4. Check**
 
 ```bash
 python3 ~/.config/omarchy/plugins/io.github.heinsk.devops-monitor/scripts/kubernetes.py \
-  --context production
+  --context kind-demo
 ```
 
-This prints the same normalized JSON the panel consumes — node/pod/deployment ready-vs-total counts per cluster.
+This prints what the panel shows: nodes, pods and deployments ready out of total
+per cluster.
 
 ### What's shown
 
@@ -182,7 +166,7 @@ Once enabled, the panel's **Status** tab adds a **Kubernetes** section below Azu
 | `kubectl ran out of memory` | `kubectl` hit the 1 GiB memory limit the plugin sets for it (for example a very heavy credential plugin). Set `kubernetes.namespaces`, or run `kubectl get --raw "/api/v1/nodes?limit=1" --context YOUR-CONTEXT` to check that the context works on its own |
 | A warning line under the cluster with a `kubectl` error (e.g. `forbidden`) | That query failed (no permission, timeout, ...). The cluster is shown as `Warning`, never as an empty healthy list. Fix the permission, or restrict `kubernetes.namespaces` to namespaces you can read |
 | `Cannot reach the cluster API server (host:port) — is the cluster running?` | `kubectl` could not connect to the cluster (a stopped k3d / kind / minikube cluster, VPN down, wrong kubeconfig). The cluster shows `Offline` with `—/—` counters and this one line; start the cluster or fix the connection and refresh |
-| `The cluster rejected the credentials — log in again (kubectl or your cloud CLI)` | The login expired. Sign in again (e.g. `az aks get-credentials`, `aws eks update-kubeconfig`, your SSO command) |
+| `The cluster rejected the credentials — log in again (kubectl or your cloud CLI)` | The login expired. Sign in again with your provider's command or your SSO |
 | `Too many contexts configured (...) — max is 20` | Reduce the `contexts` list, or don't combine a huge list with `allContexts: true` |
 | Cluster shows `Offline` | The kubectl command for that context failed or timed out (20s) — check the error text in the panel's banner, or run the **Test** command above for the exact kubectl error |
 | Cluster shows `Warning` | One or more nodes/pods/deployments aren't ready — this reflects real cluster state, not a plugin issue |
